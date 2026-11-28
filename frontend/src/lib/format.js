@@ -4,6 +4,7 @@
  *          durations, hex bytes, previews). Pure functions, no I/O.
  * Owner: Full Stack team
  */
+import { stringifyEventJson } from './eventJson.js'
 
 const MS_PER_SECOND = 1000
 const SECONDS_PER_MINUTE = 60
@@ -80,7 +81,7 @@ export function getTimestampMs(packet) {
 export function buildPsfPreview(psf) {
   if (!psf || typeof psf !== 'object') return ''
   if (Object.keys(psf).length === 0) return '{}'
-  const json = JSON.stringify(psf)
+  const json = stringifyEventJson(psf)
   if (json.length <= PSF_PREVIEW_MAX_CHARS) return json
   return json.slice(0, PSF_PREVIEW_MAX_CHARS - 1) + '…'
 }

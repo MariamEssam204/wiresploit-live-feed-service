@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import LaneTag from '../../components/LaneTag.jsx'
+import { stringifyEventJson } from '../../lib/eventJson.js'
 import { buildPsfPreview, formatClockTime } from '../../lib/format.js'
 
 const COLUMNS = ['No.', 'Timestamp', 'Node', 'Event', 'Protocol', 'Duration', 'Length', 'PSF']
@@ -117,7 +118,7 @@ export default function PacketTable({ rows, selectedPacketId, onSelectPacket, sh
                 </td>
                 <td>{packet.duration ?? ''}</td>
                 <td>{packet.length_bytes ?? ''}</td>
-                <td className="psf-cell" title={JSON.stringify(packet.psf)}>
+                <td className="psf-cell" title={stringifyEventJson(packet.psf ?? {})}>
                   {buildPsfPreview(packet.psf)}
                 </td>
               </tr>

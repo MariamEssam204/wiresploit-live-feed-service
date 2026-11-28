@@ -5,7 +5,7 @@ FastAPI backend that receives captured packets and streams them live to clients.
 ## Features
 - **Ingest:** `POST /ingest` takes in packet events from the capture pipeline
 - **Live stream:** `GET /stream` sends packets to clients in real time (SSE)
-- **Ordering:** a reorder buffer puts packets back in order before they're sent
+- **Ordering:** "show now, fix later": packets go out immediately (each batch sorted), and the frontend inserts late ones at their place
 - **Event model:** one packet event structure used across the backend
 
 ## Structure
@@ -24,6 +24,9 @@ tests/ <br>
 cd backend <br>
 pip install -r requirements.txt <br>
 uvicorn app.main:app --port 8000 <br>
+
+**Ordering ("show now, fix later"):** packets are streamed as soon as they arrive (`REORDER_DELAY_MS`, default 0). The frontend inserts any packet that belongs before ones already shown at its timestamp, so the live view is always sorted by `(timestamp, node_id)`. Optional: `REORDER_DELAY_MS=150 uvicorn app.main:app --port 8000` holds packets 150 ms so fewer rows move, at the cost of 150 ms extra delay. <br>
+Frontend ordering tests: `cd frontend && npm test` <br>
 
 ## Test <br>
 pytest tests/test_live_feed.py <br>

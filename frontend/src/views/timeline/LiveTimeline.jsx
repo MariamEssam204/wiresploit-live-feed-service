@@ -66,9 +66,9 @@ export default function LiveTimeline() {
     [sourcePackets],
   )
 
-  // Live view keeps ARRIVAL order, so a new packet always shows at the bottom
-  // whatever its timestamp. Search results are timestamp-sorted, because the
-  // database stays the timestamp authority.
+  // Live view is already sorted by timestamp (useCapture inserts late packets
+  // at their place). Search results are sorted here, because the database
+  // stays the timestamp authority.
   const visiblePackets = useMemo(() => {
     const filtered = sourcePackets.filter((packet) => !hiddenEventTypes.has(packet.event_type))
     if (!isSearchMode) return filtered

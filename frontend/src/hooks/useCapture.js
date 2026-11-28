@@ -6,49 +6,17 @@
  *
  * This is a LIVE FEED, not a dashboard: it does not load what is already in
  * the database. The feed starts empty. Start capture tells the Backend to
- * push NEW documents over SSE; each is appended in arrival order. Stop
- * capture ends that. Clear only empties the local display buffer;
+ * push NEW documents over SSE. "Show now, fix later": each packet is shown
+ * as soon as it arrives, and one that belongs before packets already shown
+ * is inserted at its place (see lib/packetOrder.js), so the list is always
+ * sorted by timestamp. Stop capture ends that. Clear only empties the local display buffer;
  * Elasticsearch keeps the full session.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { sendCaptureStart, sendCaptureStop, startPacketStream } from '../api/client.js'
+import { mergePackets, removePacketById } from '../lib/packetOrder.js'
 
 const CLOCK_TICK_MS = 1000
-
-/**
- * timestamp_ns arrives as a string (nanoseconds do not fit in a JS number),
- * so it is compared as a BigInt.
- * @param {object} packet
- * @returns {bigint} The packet's capture time in nanoseconds (0 if missing).
- */
-function getTimestampNs(packet) {
-  try {
-    return BigInt(packet.timestamp_ns)
-  } catch {
-    return 0n
-  }
-}
-
-/**
- * Insert a late packet at its place by timestamp_ns. The list is already in
- * time order, so a binary search finds the first packet newer than it.
- * Mutates and returns the given array.
- * @param {object[]} packets Packets sorted by timestamp_ns.
- * @param {object} latePacket
- * @returns {object[]}
- */
-function insertByTimestamp(packets, latePacket) {
-  const lateNs = getTimestampNs(latePacket)
-  let low = 0
-  let high = packets.length
-  while (low < high) {
-    const middle = (low + high) >> 1
-    if (getTimestampNs(packets[middle]) <= lateNs) low = middle + 1
-    else high = middle
-  }
-  packets.splice(low, 0, latePacket)
-  return packets
-}
 
 /**
  * @returns {{
@@ -73,8 +41,6 @@ export function useCapture() {
   const seenPacketIds = useRef(new Set())
   // The live-feed service streams all the time; only keep packets while capturing.
   const isCapturingRef = useRef(false)
-  // Running display number (No. column), since live-feed ids are long.
-  const nextRowNumber = useRef(1)
 
   const appendPackets = useCallback((incomingPackets) => {
     // Dedup OUTSIDE the state updater: the updater must be pure, or React
@@ -85,29 +51,17 @@ export function useCapture() {
     )
     if (freshPackets.length === 0) return
     freshPackets.forEach((packet) => seenPacketIds.current.add(String(packet.id)))
-    // isLive makes the table flash newly arrived rows.
-    const taggedPackets = freshPackets.map((packet) => ({
-      ...packet,
-      isLive: true,
-      rowNumber: nextRowNumber.current++,
-    }))
-    // The Backend flags late=true on a packet that arrived after newer ones
-    // were already sent: put it at its place by timestamp_ns, not at the end.
-    setPackets((previous) => {
-      const nextPackets = [...previous]
-      taggedPackets.forEach((packet) => {
-        if (packet.late) insertByTimestamp(nextPackets, packet)
-        else nextPackets.push(packet)
-      })
-      return nextPackets
-    })
+    // isLive makes the table flash newly arrived rows. mergePackets keeps the
+    // list sorted and marks late=true on any packet it had to insert above.
+    const taggedPackets = freshPackets.map((packet) => ({ ...packet, isLive: true }))
+    setPackets((previous) => mergePackets(previous, taggedPackets))
   }, [])
 
   // A document was deleted from the database while capturing: drop it.
   const removePacket = useCallback((packetId) => {
     const key = String(packetId)
     seenPacketIds.current.delete(key)
-    setPackets((previous) => previous.filter((packet) => String(packet.id) !== key))
+    setPackets((previous) => removePacketById(previous, key))
     setSelectedPacketId((selected) => (String(selected) === key ? null : selected))
   }, [])
 
@@ -117,8 +71,9 @@ export function useCapture() {
     const eventSource = startPacketStream({
       onOpen: () => setIsConnected(true),
       onError: () => setIsConnected(false),
-      onPacket: (packet) => {
-        if (isCapturingRef.current) appendPackets([packet])
+      // One state update per stream frame (a batch), not one per packet.
+      onPackets: (batch) => {
+        if (isCapturingRef.current) appendPackets(batch)
       },
       onRemove: removePacket,
     })
@@ -161,7 +116,6 @@ export function useCapture() {
     setPackets([])
     setSelectedPacketId(null)
     seenPacketIds.current.clear()
-    nextRowNumber.current = 1
     sessionStartMs.current = null
     setElapsedMs(0)
   }, [])

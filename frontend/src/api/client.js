@@ -4,6 +4,7 @@
  *          Vite in development and by nginx in the container).
  * Owner: Full Stack team
  */
+import { parseEventJson } from '../lib/eventJson.js'
 
 const API_BASE_URL = '/api'
 const DEFAULT_RECENT_PACKET_LIMIT = 500
@@ -65,28 +66,33 @@ export async function readMatchingPackets(query) {
   return data.results || []
 }
 
-// Live-feed events have no id; node + nanosecond timestamp is unique per packet.
+// The node puts a unique psf.event_id on every event; use it as the row id.
+// Fallback for events without one: node + nanosecond timestamp.
 function addPacketId(packet) {
-  return { ...packet, id: `${packet.node_id}-${packet.timestamp_ns}` }
+  const eventId = packet.psf?.event_id
+  return { ...packet, id: eventId ? String(eventId) : `${packet.node_id}-${packet.timestamp_ns}` }
 }
 
 /**
  * Open the live SSE stream of the live-feed service. Each frame is unnamed
  * and carries a JSON array: one batch of packets, already in timestamp order.
  * @param {object} handlers
- * @param {(packet: object) => void} handlers.onPacket Called once per packet.
+ * @param {(packets: object[]) => void} handlers.onPackets Called once per
+ *   frame with all its packets, so the UI updates once per batch.
  * @param {() => void} [handlers.onOpen]
  * @param {(error: Event) => void} [handlers.onError]
  * @param {(error: Error) => void} [handlers.onMalformedFrame] Called when a
  *   frame cannot be parsed, instead of dropping it silently.
  * @returns {EventSource} The open stream; call close() to stop it.
  */
-export function startPacketStream({ onPacket, onOpen, onError, onMalformedFrame }) {
+export function startPacketStream({ onPackets, onOpen, onError, onMalformedFrame }) {
   const eventSource = new EventSource(`${API_BASE_URL}/stream`)
   eventSource.onopen = () => onOpen?.()
   eventSource.onmessage = (event) => {
     try {
-      JSON.parse(event.data).forEach((packet) => onPacket(addPacketId(packet)))
+      // parseEventJson keeps big integers (e.g. psf.first_edge_time_ns) exact.
+      const packets = parseEventJson(event.data).map(addPacketId)
+      if (packets.length > 0) onPackets(packets)
     } catch (error) {
       if (onMalformedFrame) onMalformedFrame(error)
       else console.warn('Dropped malformed stream frame', error)
