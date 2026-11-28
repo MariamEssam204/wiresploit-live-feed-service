@@ -3,12 +3,22 @@ import json
 
 from app.live_feed.reorder_buffer import ReorderBuffer
 from app.live_feed.service import LiveFeedService
+import pytest
+
 from app.models.event import Event, iso_to_ns
 
 
+def event_dict(ts: str, node: str = "pi-01", **overrides) -> dict:
+    """A valid wiresploit-event; overrides replace (or, with None, remove) fields."""
+    data = {"timestamp": ts, "node_id": node, "session_id": "s1",
+            "dut_id": "dut-1", "event_type": "onboard", "protocol": "I2C",
+            "duration": 1000, "length_bytes": 1, "payload_hex": "00", "psf": {}}
+    data.update(overrides)
+    return {key: value for key, value in data.items() if value is not None}
+
+
 def make(ts: str, node: str = "pi-01") -> Event:
-    return Event.from_dict({"timestamp": ts, "node_id": node,
-                            "session_id": "s1", "protocol": "I2C"})
+    return Event.from_dict(event_dict(ts, node))
 
 
 def test_iso_to_ns_keeps_nanoseconds():
@@ -53,8 +63,7 @@ def test_tie_broken_by_node_id():
 def test_ingest_counts_bad_lines():
     svc = LiveFeedService(ReorderBuffer())
     body = "\n".join([
-        json.dumps({"timestamp": "2026-11-24T00:00:00.1Z", "node_id": "a",
-                    "session_id": "s", "protocol": "SPI", "date": 1.0}),
+        json.dumps(event_dict("2026-11-24T00:00:00.1Z", "a", protocol="SPI", date=1.0)),
         "not json",
         json.dumps({"node_id": "a"}),
     ]).encode()
@@ -68,8 +77,8 @@ def test_stream_delivers_ordered_batch():
         stream = svc.stream()
         first = asyncio.ensure_future(stream.__anext__())
         await asyncio.sleep(0.01)
-        lines = [{"timestamp": f"2026-11-24T00:00:0{s}Z", "node_id": "a",
-                  "session_id": "s", "protocol": "UART"} for s in (3, 1, 2)]
+        lines = [event_dict(f"2026-11-24T00:00:0{s}Z", "a", protocol="UART")
+                 for s in (3, 1, 2)]
         svc.ingest("\n".join(json.dumps(l) for l in lines).encode())
         batch = await asyncio.wait_for(first, 2)
         await svc.stop()
@@ -77,3 +86,53 @@ def test_stream_delivers_ordered_batch():
 
     assert asyncio.run(scenario()) == [
         "2026-11-24T00:00:01Z", "2026-11-24T00:00:02Z", "2026-11-24T00:00:03Z"]
+
+
+@pytest.mark.parametrize("field", ["dut_id", "event_type", "duration", "length_bytes",
+                                   "timestamp", "node_id", "session_id", "protocol"])
+def test_event_without_required_field_is_rejected(field):
+    with pytest.raises(ValueError, match=field):
+        Event.from_dict(event_dict("2026-11-24T00:00:00Z", **{field: None}))
+
+
+@pytest.mark.parametrize("field", ["dut_id", "event_type"])
+def test_event_with_empty_required_string_is_rejected(field):
+    with pytest.raises(ValueError, match=field):
+        Event.from_dict(event_dict("2026-11-24T00:00:00Z", **{field: ""}))
+
+
+@pytest.mark.parametrize("value", [1.5, True, "abc"])
+def test_non_integer_duration_is_rejected(value):
+    with pytest.raises(ValueError, match="duration"):
+        Event.from_dict(event_dict("2026-11-24T00:00:00Z", duration=value))
+
+
+def test_zero_duration_and_length_are_accepted():
+    event = Event.from_dict(event_dict("2026-11-24T00:00:00Z", duration=0, length_bytes=0))
+    assert (event.duration, event.length_bytes) == (0, 0)
+
+
+def test_ingest_drops_events_missing_required_fields():
+    svc = LiveFeedService(ReorderBuffer())
+    body = "\n".join(json.dumps(line) for line in [
+        event_dict("2026-11-24T00:00:00Z"),
+        event_dict("2026-11-24T00:00:01Z", dut_id=None),
+        event_dict("2026-11-24T00:00:02Z", length_bytes=None),
+    ]).encode()
+    assert svc.ingest(body) == {"accepted": 1, "rejected": 2}
+    assert len(svc._buffer) == 1
+
+
+def test_zero_delay_releases_immediately_sorted_and_flags_late():
+    """Show now: with delay 0 every tick releases what has arrived, sorted."""
+    now = [0]
+    buf = ReorderBuffer(delay_ns=0, clock=lambda: now[0])
+    for offset in (300, 100, 200):
+        buf.add(make(f"2026-11-24T00:00:00.000000{offset}Z"))
+    first = buf.pop_ready()                          # same tick, no waiting
+    assert [e.timestamp for e in first] == [
+        "2026-11-24T00:00:00.000000100Z", "2026-11-24T00:00:00.000000200Z",
+        "2026-11-24T00:00:00.000000300Z"]
+    buf.add(make("2026-11-24T00:00:00.000000150Z"))  # older than already sent
+    late = buf.pop_ready()
+    assert len(late) == 1 and late[0].late is True
