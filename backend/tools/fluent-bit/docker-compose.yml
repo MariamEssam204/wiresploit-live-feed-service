@@ -5,6 +5,10 @@ services:
     container_name: wiresploit-fluent-bit
     restart: unless-stopped
 
+    environment:
+      - ES_USER=${ES_USER}
+      - ES_PASS=${ES_PASS}
+
     ports:
       - "9880:9880"
       - "2020:2020"
