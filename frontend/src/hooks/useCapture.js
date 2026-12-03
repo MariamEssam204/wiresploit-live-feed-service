@@ -4,7 +4,7 @@
  *          on/off, stream connection, selection and the session clock.
  * Owner: Full Stack team
  *
- * This is a LIVE FEED, not a dashboard: it does not load what is already in
+ * This is a LIVE TIMELINE, not a dashboard: it does not load what is already in
  * the database. The feed starts empty. Start capture tells the Backend to
  * push NEW documents over SSE. "Show now, fix later": each packet is shown
  * as soon as it arrives, and one that belongs before packets already shown
@@ -39,7 +39,7 @@ export function useCapture() {
   const clockTimer = useRef(null)
   // Ids already appended, so a repeated frame never creates a duplicate row.
   const seenPacketIds = useRef(new Set())
-  // The live-feed service streams all the time; only keep packets while capturing.
+  // The live-timeline service streams all the time; only keep packets while capturing.
   const isCapturingRef = useRef(false)
 
   const appendPackets = useCallback((incomingPackets) => {

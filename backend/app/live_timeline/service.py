@@ -1,4 +1,4 @@
-"""LiveFeedService — parses ingested batches, orders them, streams them to one viewer."""
+"""LiveTimelineService — parses ingested batches, orders them, streams them to one viewer."""
 from __future__ import annotations
 
 import asyncio
@@ -6,7 +6,7 @@ import json
 import logging
 from typing import AsyncIterator
 
-from app.live_feed.reorder_buffer import ReorderBuffer
+from app.live_timeline.reorder_buffer import ReorderBuffer
 from app.models.event import Event
 
 log = logging.getLogger(__name__)
@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 _CLOSE = object()  # tells a replaced viewer's stream to end
 
 
-class LiveFeedService:
+class LiveTimelineService:
     def __init__(
         self,
         buffer: ReorderBuffer,

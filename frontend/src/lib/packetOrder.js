@@ -1,6 +1,6 @@
 /**
  * Module: packetOrder
- * Purpose: "Show now, fix later" ordering for the live feed. Packets are
+ * Purpose: "Show now, fix later" ordering for the live timeline. Packets are
  *          shown the moment they arrive; any packet that belongs before one
  *          already shown is inserted at its place. The list is therefore
  *          ALWAYS sorted by (timestamp_ns, node_id), the same order as the

@@ -13,9 +13,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.live_feed.reorder_buffer import ReorderBuffer
-from app.live_feed.router import router as live_feed_router
-from app.live_feed.service import LiveFeedService
+from app.live_timeline.reorder_buffer import ReorderBuffer
+from app.live_timeline.router import router as live_timeline_router
+from app.live_timeline.service import LiveTimelineService
 
 
 REORDER_DELAY_MS = int(os.environ.get("REORDER_DELAY_MS", "0"))
@@ -24,11 +24,11 @@ REORDER_DELAY_MS = int(os.environ.get("REORDER_DELAY_MS", "0"))
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     buffer = ReorderBuffer(delay_ns=REORDER_DELAY_MS * 1_000_000)
-    app.state.live_feed = LiveFeedService(buffer)
-    await app.state.live_feed.start()
+    app.state.live_timeline = LiveTimelineService(buffer)
+    await app.state.live_timeline.start()
     yield
-    await app.state.live_feed.stop()
+    await app.state.live_timeline.stop()
 
 
 app = FastAPI(title="Wiresploit Core", lifespan=lifespan)
-app.include_router(live_feed_router)
+app.include_router(live_timeline_router)

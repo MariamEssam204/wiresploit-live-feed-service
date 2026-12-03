@@ -1,8 +1,8 @@
 import asyncio
 import json
 
-from app.live_feed.reorder_buffer import ReorderBuffer
-from app.live_feed.service import LiveFeedService
+from app.live_timeline.reorder_buffer import ReorderBuffer
+from app.live_timeline.service import LiveTimelineService
 import pytest
 
 from app.models.event import Event, iso_to_ns
@@ -61,7 +61,7 @@ def test_tie_broken_by_node_id():
 
 
 def test_ingest_counts_bad_lines():
-    svc = LiveFeedService(ReorderBuffer())
+    svc = LiveTimelineService(ReorderBuffer())
     body = "\n".join([
         json.dumps(event_dict("2026-11-24T00:00:00.1Z", "a", protocol="SPI", date=1.0)),
         "not json",
@@ -72,7 +72,7 @@ def test_ingest_counts_bad_lines():
 
 def test_stream_delivers_ordered_batch():
     async def scenario():
-        svc = LiveFeedService(ReorderBuffer(delay_ns=1), tick_s=0.001)
+        svc = LiveTimelineService(ReorderBuffer(delay_ns=1), tick_s=0.001)
         await svc.start()
         stream = svc.stream()
         first = asyncio.ensure_future(stream.__anext__())
@@ -113,7 +113,7 @@ def test_zero_duration_and_length_are_accepted():
 
 
 def test_ingest_drops_events_missing_required_fields():
-    svc = LiveFeedService(ReorderBuffer())
+    svc = LiveTimelineService(ReorderBuffer())
     body = "\n".join(json.dumps(line) for line in [
         event_dict("2026-11-24T00:00:00Z"),
         event_dict("2026-11-24T00:00:01Z", dut_id=None),

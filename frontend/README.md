@@ -1,6 +1,6 @@
-# Wiresploit frontend (live feed)
+# Wiresploit frontend (live timeline)
 
-React + Vite UI for the live-feed backend in `../backend`.
+React + Vite UI for the live-timeline backend in `../backend`.
 
 ## Run (development)
 

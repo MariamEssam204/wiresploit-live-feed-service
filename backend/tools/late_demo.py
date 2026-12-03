@@ -1,4 +1,4 @@
-"""Late-packet demo for the live feed ("show now, fix later").
+"""Late-packet demo for the live timeline ("show now, fix later").
 
 Two modes:
 

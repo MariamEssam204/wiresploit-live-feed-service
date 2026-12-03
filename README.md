@@ -1,4 +1,4 @@
-# Wiresploit Core – Live Feed Backend
+# Wiresploit Core – Live Timeline Backend
 
 FastAPI backend that receives captured packets and streams them live to clients.
 
@@ -11,14 +11,14 @@ FastAPI backend that receives captured packets and streams them live to clients.
 ## Structure
 app/ <br>
 ├── main.py              # starts the app, adds the routes <br>
-├── live_feed/ <br>
+├── live_timeline/ <br>
 │   ├── router.py        # /ingest and /stream endpoints <br>
 │   ├── service.py       # receives packets, sends them to connected clients <br>
 │   └── reorder_buffer.py <br>
 └── models/ <br>
     └── event.py         # packet event structure <br>
 tests/ <br>
-└── test_live_feed.py <br>
+└── test_live_timeline.py <br>
 
 ## Run <br>
 cd backend <br>
@@ -29,5 +29,5 @@ uvicorn app.main:app --port 8000 <br>
 Frontend ordering tests: `cd frontend && npm test` <br>
 
 ## Test <br>
-pytest tests/test_live_feed.py <br>
+pytest tests/test_live_timeline.py <br>
 

@@ -12,7 +12,7 @@ _ISO_NS = re.compile(
 )
 
 # A packet missing any of these (absent, null or "") is rejected, so it is
-# not shown in the live feed. payload_hex and psf are optional.
+# not shown in the live timeline. payload_hex and psf are optional.
 _REQUIRED = (
     "timestamp", "node_id", "session_id", "dut_id",
     "event_type", "protocol", "duration", "length_bytes",

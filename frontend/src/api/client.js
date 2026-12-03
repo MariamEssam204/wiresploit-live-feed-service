@@ -15,7 +15,7 @@ async function readJson(response, requestName) {
   return response.json()
 }
 
-// TODO(backend owner): the live-feed service has no capture start/stop
+// TODO(backend owner): the live-timeline service has no capture start/stop
 // endpoint yet. Start/Stop currently only gate what the UI shows.
 /** Start capture. No Backend call yet (see TODO above). */
 export async function sendCaptureStart() {}
@@ -74,7 +74,7 @@ function addPacketId(packet) {
 }
 
 /**
- * Open the live SSE stream of the live-feed service. Each frame is unnamed
+ * Open the live SSE stream of the live-timeline service. Each frame is unnamed
  * and carries a JSON array: one batch of packets, already in timestamp order.
  * @param {object} handlers
  * @param {(packets: object[]) => void} handlers.onPackets Called once per

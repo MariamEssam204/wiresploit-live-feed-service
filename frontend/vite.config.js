@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 
 // Dev server proxy. Order matters: the more specific /api/injection first.
 // - /api/injection/* -> injection backend on :8100, as /api/*
-// - /api/*           -> live-feed backend on :8000, with /api removed
+// - /api/*           -> live-timeline backend on :8000, with /api removed
 export default defineConfig({
   plugins: [react()],
   server: {
