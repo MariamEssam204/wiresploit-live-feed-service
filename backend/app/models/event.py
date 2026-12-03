@@ -6,6 +6,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+# Fluent Bit writes every event here (one document per event); the Backend
+# only reads it, e.g. to count a session's events after Stop.
+EVENT_INDEX = "wiresploit-event"
+
 # needed because Python's datetime only keeps microseconds
 _ISO_NS = re.compile(
     r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$"

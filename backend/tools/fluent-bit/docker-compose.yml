@@ -6,8 +6,7 @@ services:
     restart: unless-stopped
 
     environment:
-      - ES_USER=${ES_USER}
-      - ES_PASS=${ES_PASS}
+      - ES_API_KEY=${ES_API_KEY}
 
     ports:
       - "9880:9880"

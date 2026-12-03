@@ -1,19 +1,30 @@
-"""Fake Raspberry Pi: sends shuffled UART packets so you can test ordering.
+"""Fake Raspberry Pi: sends one burst of shuffled UART packets to test ordering.
 
 Every event follows the wiresploit-event schema (the same document a real
-node sends, Fluent Bit forwards and Elasticsearch stores), with UART PSF.
+node sends, Fluent Bit forwards and Elasticsearch stores), with UART PSF, and
+is stamped with the session_id and dut_id of the session being recorded,
+taken from the Core (GET /sessions/current). Events with other IDs are not
+shown on the live timeline.
 
-  Direct to backend:   python tools/fake_pi.py --mode http --target http://localhost:8000/ingest
-  Through Fluent Bit:  python tools/fake_pi.py --mode tcp  --target localhost:5170
+The real test (from backend/):
+  1. python tools/fake_pi_node.py --events off      # nodes that answer Start/Stop
+     (or real Pis), listed in WIRESPLOIT_NODES in backend/.env
+  2. In the UI: configure the session, Confirm, Start capture
+  3. python tools/fake_pi.py                        # straight to the Core
+     python tools/fake_pi.py --target http://localhost:9880/packets   # through Fluent Bit
+  4. Stop capture in the UI. Through Fluent Bit, the session's event_count
+     includes these packets (counted about 12 s after Stop).
+
+Without a Core (--session and --dut given), e.g. to test Fluent Bit alone:
+  python tools/fake_pi.py --session S-123 --dut DUT-456 --target http://localhost:9880/packets
 """
 import argparse
 import hashlib
-import json
 import random
-import socket
 import time
-import urllib.request
 from datetime import datetime, timezone
+
+from recording_session import Recording, add_arguments, describe, find_recording, post_events
 
 SAMPLERATE_HZ = 2_000_000          # logic analyser sample rate
 BAUD_RATE = 115_200
@@ -37,7 +48,8 @@ def escape_text(data: bytes) -> str:
     )
 
 
-def make_packets(count: int, nodes: list[str], session: str, dut: str) -> list[dict]:
+def make_packets(count: int, recording: Recording) -> list[dict]:
+    nodes, session, dut = recording.nodes, recording.session_id, recording.dut_id
     start_ns = time.time_ns()
     last_end_ns: dict[str, int] = {}       # per node, for gap_before_s
     samples_used: dict[str, int] = {}      # per node, sample offset in the capture
@@ -75,7 +87,7 @@ def make_packets(count: int, nodes: list[str], session: str, dut: str) -> list[d
                 "first_edge_time_ns": first_edge_ns,
                 "clock_synchronised": True, "clock_max_error_us": random.randint(200, 2000),
                 "clock_drift_ns": random.randint(-50_000, 50_000),
-                "uart_type": "TTL-3V3", "baud_rate": BAUD_RATE,
+                "uart_type": recording.uart_type, "baud_rate": BAUD_RATE,
                 "data_bits": 8, "parity": "none", "stop_bits": 1, "framing_error": False,
                 "event_id": hashlib.sha256(
                     f"{node}|{session}|{timestamp}|{payload.hex()}".encode()
@@ -95,38 +107,28 @@ def shuffle_locally(packets: list[dict], window: int) -> list[dict]:
     return out
 
 
-def send_http(target: str, packets: list[dict], batch: int) -> None:
+def send(target: str, packets: list[dict], batch: int) -> None:
+    accepted = rejected = 0
     for i in range(0, len(packets), batch):
-        body = "\n".join(json.dumps(p) for p in packets[i:i + batch]).encode()
-        req = urllib.request.Request(target, data=body, method="POST")
-        print(urllib.request.urlopen(req).read().decode())
+        result = post_events(target, packets[i:i + batch]) or {}
+        accepted += result.get("accepted", 0)
+        rejected += result.get("rejected", 0)
         time.sleep(0.05)
-
-
-def send_tcp(target: str, packets: list[dict]) -> None:
-    host, port = target.split(":")
-    with socket.create_connection((host, int(port))) as sock:
-        for p in packets:
-            sock.sendall((json.dumps(p) + "\n").encode())
-    print(f"sent {len(packets)} packets to Fluent Bit")
+    if accepted or rejected:     # the Core says what it took; Fluent Bit does not
+        print(f"Core: {accepted} accepted, {rejected} rejected"
+              + (" (GET /live/stats says why)" if rejected else ""))
+    else:
+        print(f"sent {len(packets)} packets")
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["http", "tcp"], default="http")
-    ap.add_argument("--target", default="http://localhost:8000/ingest")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--count", type=int, default=200)
-    ap.add_argument("--nodes", default="pi-01,pi-02")
-    ap.add_argument("--session", default=datetime.now(timezone.utc).strftime("mon-%Y%m%d-%H%M%S"))
-    ap.add_argument("--dut", default="esp32-uart-01")
     ap.add_argument("--window", type=int, default=10, help="disorder window")
     ap.add_argument("--batch", type=int, default=20)
+    add_arguments(ap)
     args = ap.parse_args()
 
-    pkts = shuffle_locally(
-        make_packets(args.count, args.nodes.split(","), args.session, args.dut), args.window
-    )
-    if args.mode == "http":
-        send_http(args.target, pkts, args.batch)
-    else:
-        send_tcp(args.target, pkts)
+    recording = find_recording(args)
+    print(describe(recording, args.target))
+    send(args.target, shuffle_locally(make_packets(args.count, recording), args.window), args.batch)

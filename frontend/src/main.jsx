@@ -6,8 +6,8 @@
  */
 import React from 'react'
 import { createRoot } from 'react-dom/client'
-import './theme/index.js'
-import { applyLaneColorTokens } from './theme/lanes.js'
+import './shared/theme/index.js'
+import { applyLaneColorTokens } from './shared/theme/lanes.js'
 import App from './App.jsx'
 
 applyLaneColorTokens()

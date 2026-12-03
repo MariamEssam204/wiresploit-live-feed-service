@@ -1,3 +1,106 @@
+# Live timeline shows only the session being recorded
+
+- Packets are kept only if they carry the session_id of the session started from
+  this UI (the ID the Core generated). The Backend already refuses events whose
+  session_id or dut_id do not match the recording session.
+- Packets of that session that arrive just after Stop (still in flight through
+  Fluent Bit) are still added; the Backend stops sending them after 10 s.
+- Changed: `features/liveTimeline/hooks/useCapture.js`.
+
+Checks: `vite build` passes, `npm test` 18/18 pass.
+
+---
+
+# Session first, nodes later; a clear notice instead of a shaking button
+
+- A session can be set up with no node connected. Confirm saves it; the Core sends
+  it to each node when that node connects, and the node turns Ready in the list.
+  The dialog says so after Confirm (Confirm -> Saving… -> Done).
+- The page starts calm: the session button is a neutral, dashed "Configure session"
+  button, not red.
+- Start capture with no session only turns that button red (with a mark on the
+  icon) and gives it one short soft glow, again on every press; nothing shakes or
+  moves, and there is no glow with reduced motion. No reminder bar: the bar under
+  the navbar is only for errors (capture errors, "Cannot reach the Backend").
+  "Starting…" shows only while capture is really starting.
+- Once configured, the session button shows the DUT, voltage and "n/m ready"
+  (or "waiting for nodes").
+- Session and node states refresh every 4 s while the tab is visible.
+- New: `app/NoticeBar.jsx`. Changed: `app/Navbar.jsx`, `app/Navbar.css`,
+  `features/session/session.css` (pulse removed), `SessionSetupDialog.jsx`,
+  `NodeStateList.jsx`, `useSession.js`, `liveTimeline/hooks/useCapture.js`.
+
+Checks: `vite build` passes, `npm test` 17/17 pass.
+
+---
+
+# Session setup: Start shows a reminder, Confirm sends to the nodes
+
+- Start capture with no session no longer opens a pop-up. The session button
+  turns red with a mark and "Needs configuration" (and pulses on each press);
+  the analyst clicks it to set the session up.
+- Confirm (in the Session setup dialog) sends the session + DUT info to every
+  configured node right away. The dialog stays open and lists each node's state:
+  Online -> Sending… -> Ready, or Error with the node's reason ("Send again" retries).
+- The session button shows the DUT, its voltage and "2/2 ready" (or
+  "n/n recording" while capturing, or the number of node errors).
+- New: `features/session/components/NodeStateList.jsx`. Changed: `SessionSetupDialog.jsx`
+  (no start mode), `useSession.js` (node states), `app/Navbar.jsx`, `session.css`.
+
+Checks: `vite build` passes, `npm test` 17/17 pass.
+
+---
+
+# Session setup before capture
+
+Start capture now needs a session. A session button in the navbar (DUT name and
+voltage) opens the **Session setup** pop-up; Start capture opens the same pop-up
+when no session is set up, and starts once it is saved.
+
+- Pick a saved DUT or add a new one (name, model / board, voltage, notes). IDs come
+  from the Core. Voltage: 1.8–5.0 V in 0.1 V steps, checked before sending.
+- The pop-up lists the configured nodes the session will be sent to, or warns
+  when there are none.
+- Start / Stop call `POST /sessions/{id}/start|stop`; node errors (which node,
+  why) show in the pop-up or the navbar. Session setup is locked while recording.
+- New: `src/features/session/` (api, `useSession`, `SessionSetupDialog`,
+  form rules + tests). Changed: `app/Navbar.jsx`, `App.jsx`, `AppContext.jsx`,
+  `liveTimeline/hooks/useCapture.js` (start/stop are session calls; the empty
+  `sendCaptureStart` / `sendCaptureStop` stubs were removed from `liveTimeline/api.js`).
+
+Checks: `vite build` passes, `npm test` 17/17 pass.
+
+---
+
+# Folder restructure: feature-based layout
+
+The frontend is now grouped by feature (see "Project structure" in
+README.md). Only files moved and import paths changed; no behaviour changed.
+Paths in the older entries below refer to the old layout.
+
+| Old | New |
+|---|---|
+| `injection-ui/*` | `src/features/injection/*` |
+| `injection-ui/services/api.ts` | `src/features/injection/api/networkApi.ts` |
+| `injection-ui/services/{http,uartApi}.ts` | `src/features/injection/api/` |
+| `src/views/injection/*` | `src/features/injection/` |
+| `src/views/timeline/LiveTimeline.jsx`, `timeline.css` | `src/features/liveTimeline/LiveTimelineView.jsx`, `liveTimeline.css` |
+| `src/views/timeline/{FilterBar,PacketTable,PacketDetails,PayloadView}.jsx` | `src/features/liveTimeline/components/` |
+| `src/hooks/useCapture.js` | `src/features/liveTimeline/hooks/` |
+| `src/lib/packetOrder.js` (+ test) | `src/features/liveTimeline/lib/` |
+| `src/api/client.js` | split: `src/shared/api/http.js` (base URL, `readJson`), `src/features/liveTimeline/api.js` (stream, packets, search, capture), `src/features/analysis/api.js` (findings, context analysis) |
+| `src/views/analysis/*` | `src/features/analysis/*` |
+| `src/components/Navbar.*` | `src/app/` |
+| `src/components/{BrandMark,LaneTag,TabBar}.*` | `src/shared/components/` |
+| `src/hooks/useMeasuredWidth.js` | `src/shared/hooks/` |
+| `src/lib/{format,eventJson}.js` | `src/shared/lib/` |
+| `src/theme/` | `src/shared/theme/` |
+
+Checks: `vite build` passes, `npm test` 9/9 pass, strict `tsc` passes on
+`src/features/injection`.
+
+---
+
 # Frontend UI refresh: brand theme, coding rules, modular structure
 
 ## 1. Brand colours (dark mode)

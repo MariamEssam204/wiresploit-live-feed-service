@@ -27,22 +27,40 @@ Unified Timeline
 
 - Docker Desktop installed and running.
 - Access to the Wiresploit Elasticsearch instance.
-- Elasticsearch username and password.
+- An Elasticsearch API key (the encoded value).
 
 ## 4. Configuration
 
 Create a `.env` file in this directory, alongside `docker-compose.yml`.
 
-Add your Elasticsearch credentials:
+Add your Elasticsearch API key (the "encoded" value Elasticsearch shows when the key is created):
 
 ```env
-ES_USER=elastic
-ES_PASS=YOUR_ELASTICSEARCH_PASSWORD
+ES_API_KEY=YOUR_ENCODED_API_KEY
 ```
 
 Do not commit the `.env` file or share your credentials.
 
 Check `fluent-bit.conf` and update the Elasticsearch host if your environment uses a different address.
+
+### Ingest pipeline (create once, before starting Fluent Bit)
+
+Fluent Bit's Elasticsearch output always adds its own time field to every
+event (the time Fluent Bit received it). It is named `fluentbit_time` in
+`fluent-bit.conf`, and the ingest pipeline in `es-pipeline.json` removes it
+before the event is stored, so only the node's own `timestamp` is kept.
+Without the pipeline, Elasticsearch rejects every event (`wiresploit-event`
+does not accept unknown fields).
+
+From this directory (the first line loads `ES_API_KEY` from `.env`):
+
+```bash
+set -a; . ./.env; set +a
+curl -X PUT "http://100.95.111.97:9200/_ingest/pipeline/wiresploit-event-drop-fluentbit-time" \
+  -H "Authorization: ApiKey $ES_API_KEY" -H "Content-Type: application/json" -d @es-pipeline.json
+```
+
+It only has to be done once per Elasticsearch cluster.
 
 ## 5. Start Fluent Bit
 
@@ -102,6 +120,6 @@ This stops and removes the container without deleting the configuration or `.env
 | Docker command not found | Install and start Docker Desktop |
 | Port 9880 unavailable | Check whether another process uses the port |
 | Elasticsearch connection refused | Check the Elasticsearch host and network connectivity |
-| Authentication error | Verify `ES_USER` and `ES_PASS` |
+| Authentication error | Verify `ES_API_KEY` in `.env` |
 | Events not indexed | Check Fluent Bit logs and Elasticsearch mappings |
 

@@ -13,6 +13,16 @@ Every payload starts with the packet's TRUE capture order, e.g.
 "[00042] temp=23.4C". In the UI the No. column should match that number
 on every row, however late the packet arrived.
 
+Events are stamped with the session_id and dut_id of the session being
+recorded, taken from the Core (GET /sessions/current); the live timeline only
+shows those. The real test (from backend/):
+  1. python tools/fake_pi_node.py --events off      # nodes that answer Start/Stop
+     (or real Pis), listed in WIRESPLOIT_NODES in backend/.env
+  2. In the UI: configure the session, Confirm, Start capture
+  3. python tools/late_demo.py                      # straight to the Core
+     python tools/late_demo.py --target http://localhost:9880/packets   # through Fluent Bit
+  4. Stop capture in the UI when it is done.
+
   python tools/late_demo.py                                # live, ~200 packets/s for 30 s
   python tools/late_demo.py --rate 500 --seconds 60        # heavier traffic
   python tools/late_demo.py --hiccup-chance 0.15           # flaky Wi-Fi: many late bursts
@@ -22,13 +32,12 @@ on every row, however late the packet arrived.
 """
 import argparse
 import hashlib
-import json
 import random
 import time
-import urllib.request
 
 # Same helpers and UART settings as fake_pi.py, so events follow the schema.
 from fake_pi import BAUD_RATE, BITS_PER_FRAME, NS_PER_S, SAMPLERATE_HZ, escape_text, iso_timestamp
+from recording_session import Recording, add_arguments, describe, find_recording, post_events
 
 RED, GREEN, YELLOW, DIM, BOLD, RESET = (
     "\033[31m", "\033[32m", "\033[33m", "\033[2m", "\033[1m", "\033[0m")
@@ -39,8 +48,9 @@ MESSAGES = [
 ]
 
 
-def make_event(order: int, frame: dict, session: str, dut: str) -> dict:
+def make_event(order: int, frame: dict, recording: Recording) -> dict:
     """One schema event. `order` is the true capture order (shown in the payload)."""
+    session, dut = recording.session_id, recording.dut_id
     message = random.choice(MESSAGES).format(n=random.randint(0, 99))
     payload = f"[{order:05d}] {message}\r\n".encode()
     frame_samples = len(payload) * BITS_PER_FRAME * SAMPLERATE_HZ // BAUD_RATE
@@ -64,7 +74,7 @@ def make_event(order: int, frame: dict, session: str, dut: str) -> dict:
             "first_edge_time_ns": frame["captured_ns"],
             "clock_synchronised": True, "clock_max_error_us": random.randint(200, 2000),
             "clock_drift_ns": random.randint(-50_000, 50_000),
-            "uart_type": "TTL-3V3", "baud_rate": BAUD_RATE,
+            "uart_type": recording.uart_type, "baud_rate": BAUD_RATE,
             "data_bits": 8, "parity": "none", "stop_bits": 1, "framing_error": False,
             "event_id": hashlib.sha256(
                 f"{frame['node']}|{session}|{timestamp}|{order}".encode()).hexdigest(),
@@ -125,18 +135,9 @@ def slow_schedule(args, nodes: list[str]) -> list[dict]:
 
 # ---- sending ---------------------------------------------------------------
 
-def post_batch(target: str, events: list[dict]) -> None:
-    body = "\n".join(json.dumps(event) for event in events).encode()
-    urllib.request.urlopen(urllib.request.Request(target, data=body, method="POST")).read()
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", choices=["live", "slow"], default="live")
-    ap.add_argument("--target", default="http://localhost:8000/ingest")
-    ap.add_argument("--nodes", default="pi-01,pi-02,pi-03")
-    ap.add_argument("--session", default=time.strftime("demo-%Y%m%d-%H%M%S", time.gmtime()))
-    ap.add_argument("--dut", default="esp32-uart-01")
     ap.add_argument("--flush", type=float, default=0.05, help="seconds between batches (like Fluent Bit Flush)")
     live = ap.add_argument_group("live mode")
     live.add_argument("--rate", type=float, default=None, help="packets/s, all nodes (live 200, slow 2)")
@@ -147,11 +148,13 @@ def main() -> None:
     slow.add_argument("--count", type=int, default=30)
     slow.add_argument("--late-every", type=int, default=5, help="hold back every Nth packet (0 = none)")
     slow.add_argument("--late-by", type=float, default=3.0, help="seconds a held-back packet is delayed")
+    add_arguments(ap)
     args = ap.parse_args()
     if args.rate is None:
         args.rate = 200.0 if args.mode == "live" else 2.0
 
-    nodes = args.nodes.split(",")
+    recording = find_recording(args)
+    nodes = recording.nodes
     frames = live_schedule(args, nodes) if args.mode == "live" else slow_schedule(args, nodes)
 
     # Real wall-clock capture times, then number frames in TRUE capture order.
@@ -161,15 +164,15 @@ def main() -> None:
     frames.sort(key=lambda frame: (frame["captured_ns"], frame["node"]))
     for order, frame in enumerate(frames, start=1):
         frame["order"] = order
-        frame["event"] = make_event(order, frame, args.session, args.dut)
+        frame["event"] = make_event(order, frame, recording)
     pending = sorted(frames, key=lambda frame: (frame["send_at"], frame["captured_ns"]))
 
     verbose = args.mode == "slow"
-    print(f"{BOLD}{args.mode} mode: {len(frames)} packets from {len(nodes)} nodes "
-          f"to {args.target}, batches every {args.flush}s{RESET}")
-    print(f"{DIM}Press 'Start capture' in the UI first. Row No. should match the [number] in each payload.{RESET}\n")
+    print(f"{BOLD}{args.mode} mode: {len(frames)} packets, batches every {args.flush}s{RESET}")
+    print(f"{DIM}{describe(recording, args.target)}")
+    print(f"Row No. should match the [number] in each payload.{RESET}\n")
 
-    sent = late = 0
+    sent = late = rejected = 0
     newest_sent_ns = 0
     announced_hiccups = set()
     next_status = 1.0
@@ -179,7 +182,11 @@ def main() -> None:
         while pending and pending[0]["send_at"] <= now:
             batch.append(pending.pop(0))
         if batch:
-            post_batch(args.target, [frame["event"] for frame in batch])
+            result = post_events(args.target, [frame["event"] for frame in batch]) or {}
+            if result.get("rejected") and not rejected:
+                print(f"{RED}  ! the Core rejected events: is the session still recording? "
+                      f"(GET /live/stats says why){RESET}")
+            rejected += result.get("rejected", 0)
             for frame in batch:
                 is_late = frame["captured_ns"] < newest_sent_ns
                 late += is_late
@@ -208,6 +215,8 @@ def main() -> None:
         time.sleep(args.flush)
 
     print(f"\n{BOLD}Done: {sent} packets, {late} arrived late and had to be moved into place.{RESET}")
+    if rejected:
+        print(f"{RED}The Core rejected {rejected} of them (not the recording session).{RESET}")
     print("Check the UI: No. column = payload [number] on every row, timestamps increase top to bottom.")
 
 

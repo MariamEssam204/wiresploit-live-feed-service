@@ -5,13 +5,13 @@
  * Owner: Full Stack team
  *
  * To add a view:
- *   1. Create src/views/<name>/<Name>View.jsx. It takes no props; read
+ *   1. Create src/features/<name>/<Name>View.jsx. It takes no props; read
  *      capture state and navigation with useAppContext().
  *   2. Import it below and add { id, label, component } to VIEWS.
  */
-import LiveTimeline from '../views/timeline/LiveTimeline.jsx'
-import AnalysisView from '../views/analysis/AnalysisView.jsx'
-import InjectionView from '../views/injection/InjectionView.jsx'
+import LiveTimelineView from '../features/liveTimeline/LiveTimelineView.jsx'
+import AnalysisView from '../features/analysis/AnalysisView.jsx'
+import InjectionView from '../features/injection/InjectionView.jsx'
 
 export const VIEW_IDS = {
   TIMELINE: 'timeline',
@@ -20,7 +20,7 @@ export const VIEW_IDS = {
 }
 
 export const VIEWS = [
-  { id: VIEW_IDS.TIMELINE, label: 'Live timeline', component: LiveTimeline },
+  { id: VIEW_IDS.TIMELINE, label: 'Live timeline', component: LiveTimelineView },
   { id: VIEW_IDS.ANALYSIS, label: 'Analysis engines', component: AnalysisView },
   { id: VIEW_IDS.INJECTION, label: 'Injection', component: InjectionView },
 ]

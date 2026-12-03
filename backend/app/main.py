@@ -1,4 +1,6 @@
-"""App entry point.  Run:  uvicorn app.main:app --host 0.0.0.0 --port 8000
+"""App entry point.  Run (from backend/):
+    uvicorn app.main:app --host 0.0.0.0 --port 8000 --env-file .env --timeout-graceful-shutdown 3
+(--timeout-graceful-shutdown: the open /stream connection would otherwise block every stop or reload.)
 
 Ordering is "show now, fix later": packets are released as soon as they
 arrive (each 20 ms tick is sorted), and the frontend inserts any packet that
@@ -7,15 +9,32 @@ belongs before ones already shown at its place, so the view stays sorted.
 REORDER_DELAY_MS (default 0 = show now): optional hold before release. Raising
 it (e.g. 150, longer than Fluent Bit's Flush) means fewer rows move in the UI,
 at the cost of that much extra delay. Ordering is correct either way.
+
+Sessions and DUTs: see app/config.py for their settings (ES_URL, ES_API_KEY,
+ES_USER, ES_PASS, WIRESPLOIT_NODES, NODE_TIMEOUT_S, SESSION_SYNC_S).
 """
+import asyncio
 import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.config import load_settings
+from app.database import ElasticsearchStore
+from app.errors import register_error_handlers
 from app.live_timeline.reorder_buffer import ReorderBuffer
 from app.live_timeline.router import router as live_timeline_router
-from app.live_timeline.service import LiveTimelineService
+from app.live_timeline.service import STOP_GRACE_S, LiveTimelineService
+from app.node.client import NodeClient
+from app.node.directory import EnvNodeDirectory
+from app.node.service import NodeService
+from app.session.repository import (
+    ElasticsearchDutRepository,
+    ElasticsearchEventRepository,
+    ElasticsearchSessionRepository,
+)
+from app.session.router import router as session_router
+from app.session.service import DutService, SessionService
 
 
 REORDER_DELAY_MS = int(os.environ.get("REORDER_DELAY_MS", "0"))
@@ -23,12 +42,40 @@ REORDER_DELAY_MS = int(os.environ.get("REORDER_DELAY_MS", "0"))
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Parsed first: a typo in WIRESPLOIT_NODES stops startup with a clear error.
+    settings = load_settings()
+    node_directory = EnvNodeDirectory.from_string(settings.nodes)
+
     buffer = ReorderBuffer(delay_ns=REORDER_DELAY_MS * 1_000_000)
     app.state.live_timeline = LiveTimelineService(buffer)
     await app.state.live_timeline.start()
+
+    store = ElasticsearchStore(
+        settings.es_url, settings.es_user, settings.es_pass, api_key=settings.es_api_key
+    )
+    node_client = NodeClient(timeout_s=settings.node_timeout_s)
+    node_service = NodeService(node_directory, node_client)
+    app.state.dut_service = DutService(ElasticsearchDutRepository(store))
+    app.state.session_service = SessionService(
+        ElasticsearchSessionRepository(store),
+        app.state.dut_service,
+        node_service,
+        ElasticsearchEventRepository(store),
+        recording=app.state.live_timeline,   # shows only the recording session's events
+        # Count a session's events once the last ones are stored (Fluent Bit
+        # flushes every 1 s; Elasticsearch makes them searchable ~1 s later).
+        count_after_s=STOP_GRACE_S + 2.0,
+    )
+    # Sends the saved session to nodes that connect later (see SessionService.sync).
+    sync_task = asyncio.create_task(app.state.session_service.run_sync(settings.session_sync_s))
     yield
+    sync_task.cancel()
+    await node_client.close()
+    await store.close()
     await app.state.live_timeline.stop()
 
 
 app = FastAPI(title="Wiresploit Core", lifespan=lifespan)
+register_error_handlers(app)
 app.include_router(live_timeline_router)
+app.include_router(session_router)

@@ -6,14 +6,17 @@
  * Owner: Full Stack team
  */
 import { useCallback, useMemo, useState } from 'react'
-import Navbar from './components/Navbar.jsx'
-import TabBar from './components/TabBar.jsx'
+import Navbar from './app/Navbar.jsx'
+import TabBar from './shared/components/TabBar.jsx'
 import { AppContextProvider } from './app/AppContext.jsx'
 import { DEFAULT_VIEW_ID, VIEWS, VIEW_IDS, findViewById } from './app/viewRegistry.js'
-import { useCapture } from './hooks/useCapture.js'
+import { useCapture } from './features/liveTimeline/hooks/useCapture.js'
+import { useSession } from './features/session/hooks/useSession.js'
 
 export default function App() {
-  const capture = useCapture()
+  const session = useSession()
+  // Capture follows the session the Backend reports (e.g. after a page reload).
+  const capture = useCapture(session.current)
   const [activeViewId, setActiveViewId] = useState(DEFAULT_VIEW_ID)
   const { selectPacket } = capture
 
@@ -30,9 +33,10 @@ export default function App() {
   const appState = useMemo(
     () => ({
       capture,
+      session,
       navigation: { activeViewId, showView: setActiveViewId, showPacket },
     }),
-    [capture, activeViewId, showPacket],
+    [capture, session, activeViewId, showPacket],
   )
 
   const ActiveView = findViewById(activeViewId)?.component
