@@ -18,10 +18,11 @@
 
 /* ---------- Layout: table on top, details + payload below ---------- */
 .timeline-split { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.packet-table-wrap { flex: 1 1 58%; min-height: 80px; overflow: auto; border-bottom: 1px solid var(--border); }
-.timeline-detail-row { flex: 1 1 42%; display: flex; min-height: 140px; }
-.timeline-pane { flex: 1; min-width: 220px; overflow-y: auto; background: var(--bg1); }
-.timeline-pane + .timeline-pane { border-left: 1px solid var(--border-soft); }
+.packet-table-wrap { flex: 1 1 58%; min-height: 80px; overflow: auto; }
+.timeline-detail-row { flex: 1 1 42%; display: flex; min-height: 100px; }
+.timeline-pane { flex: 1; min-width: 220px; min-height: 0; overflow-y: auto; background: var(--bg1); }
+/* The bar between the panes is a .resize-handle, which draws the divider. */
+.timeline-pane:last-child { flex: 1 1 0; }
 
 /* ---------- Packet table ---------- */
 .packet-table thead { position: sticky; top: 0; z-index: 5; }

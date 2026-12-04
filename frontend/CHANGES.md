@@ -1,3 +1,22 @@
+# Nodes tab: configure each node
+
+- New Nodes tab: the detected nodes on the left (state, port, firmware); click one to
+  open its Configure dialog (Settings, Capture, Actions). The gear opens Node settings to
+  give every node a role (Capture or Snapshot) and a description.
+- Settings tab: node name, max capture size limit (MB), keep-alive, DMA buffer size (KB),
+  DMA periods (buffer must divide evenly by the periods; one period size is shown), colour,
+  and the generated setup script with a Copy button.
+- The dialogs reuse the session dialog styles (`features/session/session.css`).
+- Not connected yet: there is no nodes endpoint in the Backend, so the six nodes are sample
+  data and Apply sends nothing. The places to connect are marked `TODO(backend)` in
+  `features/nodes/hooks/useNodes.js`. Setup script variable names and the numeric limits
+  (`features/nodes/lib/nodeConfig.js`) are drafts.
+- New: `features/nodes/`. Changed: `app/viewRegistry.js`.
+
+Checks: `vite build` passes, `npm test` 25/25 pass.
+
+---
+
 # Live timeline shows only the session being recorded
 
 - Packets are kept only if they carry the session_id of the session started from

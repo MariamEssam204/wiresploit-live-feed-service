@@ -139,3 +139,16 @@ mark, .is-highlighted { background: var(--highlight-bg); color: var(--highlight-
 .severity.is-critical { background: var(--signal); color: #1a0703; }
 .severity.is-high { background: var(--signal-soft); color: var(--signal); }
 .severity.is-medium { background: var(--bg3); color: var(--text-dim); }
+
+/* ---------- Resize handles (shared/hooks/useResizable.js) ---------- */
+.resize-handle { flex: none; position: relative; background: var(--border-soft); touch-action: none; z-index: 3; }
+.resize-handle-x { width: 5px; cursor: col-resize; }
+.resize-handle-y { height: 5px; cursor: row-resize; }
+/* A wider invisible hit area so the thin line is easy to grab. */
+.resize-handle::after { content: ''; position: absolute; }
+.resize-handle-x::after { inset: 0 -4px; }
+.resize-handle-y::after { inset: -4px 0; }
+.resize-handle:hover, .resize-handle.is-dragging, .resize-handle:focus-visible { background: var(--text-faint); outline: none; }
+body.is-resizing { user-select: none; }
+body.is-resizing-x { cursor: col-resize; }
+body.is-resizing-y { cursor: row-resize; }
