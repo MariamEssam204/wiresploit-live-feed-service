@@ -9,7 +9,7 @@
  * detectNodes() and sendNodeConfig() with calls in src/features/nodes/api.js (read/send verbs, built on shared/api/http.js).
  */
 import { useCallback, useState } from 'react'
-import { NODE_COLORS, NODE_ROLES, NODE_STATUS, createDefaultConfig } from '../lib/nodeConfig.js'
+import { NODE_COLORS, NODE_ROLES, NODE_STATUS, applySharedSettings, createDefaultConfig, extractSharedSettings, getProtocolDefaults } from '../lib/nodeConfig.js'
 
 const SAMPLE_NODES = [
   { id: 'WSN-3A1F', port: '/dev/ttyACM0', link: 'usb-c', firmware: 'v2.3.1', status: NODE_STATUS.ONLINE },
@@ -26,7 +26,7 @@ function detectNodes() {
     const config = createDefaultConfig(withColor)
     if (withColor.id === 'WSN-5B19') {
       config.description = 'Monitors the sensor I2C bus'
-      config.capture = { ...config.capture, enabled: true, protocol: 'I2C' }
+      config.capture = { ...config.capture, enabled: true, protocol: 'I2C', ...getProtocolDefaults('I2C') }
     }
     return { ...withColor, config }
   })
@@ -38,6 +38,7 @@ function detectNodes() {
  *   rescan: () => void,
  *   applyRoles: (changes: Record<string, {role: string, description: string}>) => void,
  *   saveNodeConfig: (nodeId: string, config: object) => void,
+ *   applyConfigToAll: (nodeId: string, config: object) => void,
  * }}
  */
 export function useNodes() {
@@ -65,5 +66,24 @@ export function useNodes() {
     // TODO(backend): send the configuration to the node.
   }, [])
 
-  return { nodes, isScanning, rescan, applyRoles, saveNodeConfig }
+  /**
+   * Saves this node's configuration and copies its shared settings (not name,
+   * description, colour) to every other node, except nodes that are Running:
+   * they are in the middle of a task and keep their configuration.
+   */
+  const applyConfigToAll = useCallback((nodeId, config) => {
+    const shared = extractSharedSettings(config)
+    setNodes((previous) =>
+      previous.map((item) =>
+        item.id === nodeId
+          ? { ...item, config, color: config.color }
+          : item.status === NODE_STATUS.RUNNING
+            ? item
+            : { ...item, config: applySharedSettings(item.config, shared) },
+      ),
+    )
+    // TODO(backend): send each node its configuration.
+  }, [])
+
+  return { nodes, isScanning, rescan, applyRoles, saveNodeConfig, applyConfigToAll }
 }
