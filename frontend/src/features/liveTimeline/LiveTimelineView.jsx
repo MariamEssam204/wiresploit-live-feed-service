@@ -4,7 +4,7 @@
  *          and payload panes for the selected packet.
  * Owner: Full Stack team
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAppContext } from '../../app/AppContext.jsx'
 import { readMatchingPackets } from './api.js'
 import { getTimestampMs } from '../../shared/lib/format.js'
@@ -12,10 +12,13 @@ import FilterBar from './components/FilterBar.jsx'
 import PacketTable from './components/PacketTable.jsx'
 import PacketDetails from './components/PacketDetails.jsx'
 import PayloadView from './components/PayloadView.jsx'
+import { useResizable } from '../../shared/hooks/useResizable.js'
 import './liveTimeline.css'
 
 const MAX_VISIBLE_ROWS = 1500
 const SEARCH_DEBOUNCE_MS = 200
+const MIN_TABLE_HEIGHT_PX = 120
+const MIN_PANE_WIDTH_PX = 220
 
 function isSamePacketId(left, right) {
   return String(left) === String(right)
@@ -32,6 +35,18 @@ export default function LiveTimelineView() {
   const [searchResults, setSearchResults] = useState(null)
   const [isSearching, setIsSearching] = useState(false)
   const [searchError, setSearchError] = useState(null)
+
+  // Drag the bar above the details to change their height, and the bar between
+  // Packet details and Payload to change how the width is shared.
+  const splitRef = useRef(null)
+  const detailHeight = useResizable({
+    axis: 'y', min: 100, invert: true, storageKey: 'wiresploit.timeline.detailHeight',
+    max: () => (splitRef.current?.clientHeight ?? 600) - MIN_TABLE_HEIGHT_PX,
+  })
+  const detailsWidth = useResizable({
+    axis: 'x', min: MIN_PANE_WIDTH_PX, storageKey: 'wiresploit.timeline.detailsWidth',
+    max: () => (detailHeight.targetRef.current?.clientWidth ?? 800) - MIN_PANE_WIDTH_PX,
+  })
 
   // A search term switches to a debounced substring search in Elasticsearch
   // (payload / protocol / event_type).
@@ -106,7 +121,7 @@ export default function LiveTimelineView() {
         isConnected={isConnected}
       />
 
-      <div className="timeline-split">
+      <div className="timeline-split" ref={splitRef}>
         <PacketTable
           rows={tableRows}
           selectedPacketId={selectedPacketId}
@@ -115,11 +130,21 @@ export default function LiveTimelineView() {
           emptyMessage={buildEmptyMessage(isSearchMode, isSearching, searchError)}
         />
 
-        <div className="timeline-detail-row">
-          <section className="timeline-pane">
+        <div {...detailHeight.handleProps} aria-label="Resize packet details height" />
+        <div
+          className="timeline-detail-row"
+          ref={detailHeight.targetRef}
+          style={detailHeight.size === null ? undefined : { flex: `0 0 ${detailHeight.size}px` }}
+        >
+          <section
+            className="timeline-pane"
+            ref={detailsWidth.targetRef}
+            style={detailsWidth.size === null ? undefined : { flex: `0 0 ${detailsWidth.size}px` }}
+          >
             <div className="pane-title">Packet details</div>
             <PacketDetails packet={selectedPacket} />
           </section>
+          <div {...detailsWidth.handleProps} aria-label="Resize packet details width" />
           <section className="timeline-pane">
             <div className="pane-title">Payload</div>
             <PayloadView packet={selectedPacket} highlightTerm={searchTerm} />

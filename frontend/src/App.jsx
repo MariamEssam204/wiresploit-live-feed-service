@@ -1,6 +1,7 @@
 /**
  * Module: App
- * Purpose: App shell: navbar, the main tab strip and the active view.
+ * Purpose: App shell: navbar, the main tab strip, the Nodes side panel (kept
+ *          on every tab) and the active view.
  *          Views come from app/viewRegistry.js; shared state is provided
  *          through AppContext.
  * Owner: Full Stack team
@@ -10,6 +11,7 @@ import Navbar from './app/Navbar.jsx'
 import TabBar from './shared/components/TabBar.jsx'
 import { AppContextProvider } from './app/AppContext.jsx'
 import { DEFAULT_VIEW_ID, VIEWS, VIEW_IDS, findViewById } from './app/viewRegistry.js'
+import NodesSidebar from './features/nodes/components/NodesSidebar.jsx'
 import { useCapture } from './features/liveTimeline/hooks/useCapture.js'
 import { useSession } from './features/session/hooks/useSession.js'
 
@@ -46,7 +48,10 @@ export default function App() {
       <div className="app">
         <Navbar />
         <TabBar tabs={VIEWS} activeId={activeViewId} onSelect={setActiveViewId} />
-        {ActiveView && <ActiveView />}
+        <div className="app-body">
+          <NodesSidebar />
+          <div className="app-main">{ActiveView && <ActiveView />}</div>
+        </div>
       </div>
     </AppContextProvider>
   )
