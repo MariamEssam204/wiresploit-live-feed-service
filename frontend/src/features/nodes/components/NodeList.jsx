@@ -3,7 +3,7 @@
  * Purpose: The detected nodes as cards. Click a node to configure it.
  * Owner: Full Stack team
  */
-import { NODE_ROLES, NODE_STATUS } from '../lib/nodeConfig.js'
+import { NODE_ROLES, NODE_STATUS, summarizeConfig } from '../lib/nodeConfig.js'
 
 const STATUS_LABEL = { online: 'Online', running: 'Running', unreachable: 'Unreachable' }
 const STATUS_BADGE = { online: 'is-ok', running: 'is-running', unreachable: 'is-err' }
@@ -36,6 +36,7 @@ export default function NodeList({ nodes, selectedId, onSelect }) {
           </span>
           <span className="node-line">{describeNode(node)}</span>
           {node.task && <span className="node-line">{node.task}</span>}
+          <span className="node-line node-summary">{summarizeConfig(node.config)}</span>
           <span className="node-line">{node.port} · fw {node.firmware}</span>
         </button>
       ))}
