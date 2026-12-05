@@ -9,8 +9,8 @@ import { useMemo, useState } from 'react'
 import NodeDialog from './NodeDialog.jsx'
 import TabBar from '../../../shared/components/TabBar.jsx'
 import {
-  ACTION_OPTIONS, CAPTURE_OPTIONS, DESCRIPTION_MAX_CHARS, LIMITS, NODE_COLORS, PROTOCOL_OPTIONS,
-  formatClock, getDmaPeriodKb, getProtocolDefaults, validateConfig,
+  ACTIONS, ACTION_HINTS, ACTION_OPTIONS, CAPTURE_OPTIONS, DESCRIPTION_MAX_CHARS, LIMITS, NODE_COLORS, NOTIFY_ACTIONS, PROTOCOL_OPTIONS, TRIGGERS, TRIGGER_HINTS,
+  formatClock, getDmaPeriodKb, getProtocolDefaults, parsePayloadList, validateConfig,
 } from '../lib/nodeConfig.js'
 
 const TABS = [
@@ -63,6 +63,16 @@ function OptionalNumberField({ id, label, unit, value, onChange, error, emptyHin
   )
 }
 
+function TextField({ id, label, value, placeholder, onChange, error }) {
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <input id={id} type="text" value={value} placeholder={placeholder} aria-invalid={Boolean(error)} onChange={(event) => onChange(event.target.value)} />
+      {error && <div className="field-error">{error}</div>}
+    </div>
+  )
+}
+
 function Segmented({ label, value, options, onChange }) {
   return (
     <div className="field">
@@ -81,38 +91,36 @@ function Segmented({ label, value, options, onChange }) {
 /**
  * @param {object} props
  * @param {object} props.node
- * @param {number} props.nodeCount How many nodes Apply to all will configure (this one plus the nodes that are not running).
+ * @param {object[]} props.peers The other nodes, for the target of Notify single node.
+ * @param {boolean} props.isLocked A session is recording: Settings and Capture are read-only, Actions can still change.
  * @param {(nodeId: string, config: object) => void} props.onSave
- * @param {(nodeId: string, config: object) => void} props.onSaveAll
  * @param {() => void} props.onClose
  */
-export default function NodeConfigureDialog({ node, nodeCount, onSave, onSaveAll, onClose }) {
+export default function NodeConfigureDialog({ node, peers, isLocked, onSave, onClose }) {
   const [config, setConfig] = useState(node.config)
-  const [tabId, setTabId] = useState('settings')
+  const [tabId, setTabId] = useState(isLocked ? 'actions' : 'settings')
 
   const errors = useMemo(() => validateConfig(config), [config])
   const hasErrors = Object.keys(errors).length > 0
-  const hasCaptureErrors = Object.keys(errors).some((key) => key.startsWith('capture.'))
-  const hasSettingsErrors = Object.keys(errors).some((key) => !key.startsWith('capture.'))
+  const errorKeys = Object.keys(errors)
+  const hasSettingsErrors = errorKeys.some((key) => !key.startsWith('capture.') && !key.startsWith('action.'))
+  const hasCaptureErrors = errorKeys.some((key) => key.startsWith('capture.'))
+  // The tab that holds the first problem; Apply sends the analyst there.
+  const errorTabId = hasSettingsErrors ? 'settings' : hasCaptureErrors ? 'capture' : 'actions'
   const periodKb = getDmaPeriodKb(config)
 
   const set = (patch) => setConfig((previous) => ({ ...previous, ...patch }))
   const setCapture = (patch) => setConfig((previous) => ({ ...previous, capture: { ...previous.capture, ...patch } }))
   const changeProtocol = (protocol) => setCapture({ protocol, ...getProtocolDefaults(protocol) })
+  const changeAction = (value) => setAction({
+    action: value,
+    ...(value === ACTIONS.NOTIFY_ONE && !config.action.targetNodeId && peers.length > 0 ? { targetNodeId: peers[0].id } : {}),
+  })
   const setAction = (patch) => setConfig((previous) => ({ ...previous, action: { ...previous.action, ...patch } }))
-
-  const handleApplyToAll = () => {
-    if (hasErrors) {
-      setTabId(hasSettingsErrors ? 'settings' : 'capture')
-      return
-    }
-    onSaveAll(node.id, config)
-    onClose()
-  }
 
   const handleApply = () => {
     if (hasErrors) {
-      setTabId(hasSettingsErrors ? 'settings' : 'capture')
+      setTabId(errorTabId)
       return
     }
     onSave(node.id, config)
@@ -128,20 +136,20 @@ export default function NodeConfigureDialog({ node, nodeCount, onSave, onSaveAll
       onClose={onClose}
       footer={
         <>
-          <span className="modal-note">{hasErrors ? 'Fix the highlighted fields to apply' : 'Apply sends only this node a configuration'}</span>
+          <span className="modal-note">{hasErrors ? 'Fix the highlighted fields to apply' : isLocked ? 'Session recording: only Actions can be changed' : 'Apply sends only this node a configuration'}</span>
           <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn" onClick={handleApplyToAll} disabled={hasErrors && tabId === (hasSettingsErrors ? 'settings' : 'capture')} title="Copies these settings to every node that is not running. Each node keeps its own name, description and colour.">
-            Apply to all nodes ({nodeCount})
-          </button>
-          <button className="btn btn-primary" onClick={handleApply} disabled={hasErrors && tabId === (hasSettingsErrors ? 'settings' : 'capture')}>Apply</button>
+          <button className="btn btn-primary" onClick={handleApply} disabled={hasErrors && tabId === errorTabId}>Apply</button>
         </>
       }
     >
       <div className="configure-card" style={{ '--node-color': config.color }}>
         <TabBar variant="secondary" tabs={TABS} activeId={tabId} onSelect={setTabId} />
+        {isLocked && tabId !== 'actions' && (
+          <div className="lock-note" role="note">Locked while a session is recording. Stop the session to change these; only Actions can be changed now.</div>
+        )}
 
         {tabId === 'settings' && (
-          <div className="configure-pane">
+          <fieldset className="configure-pane lock-fieldset" disabled={isLocked}>
             <Toggle id="node-enabled" checked={config.enabled} onChange={(enabled) => set({ enabled })} label="Node enabled" />
             <div className="field-row">
               <div className="field">
@@ -185,11 +193,11 @@ export default function NodeConfigureDialog({ node, nodeCount, onSave, onSaveAll
                 ))}
               </div>
             </div>
-          </div>
+          </fieldset>
         )}
 
         {tabId === 'capture' && (
-          <div className="configure-pane">
+          <fieldset className="configure-pane lock-fieldset" disabled={isLocked}>
             <h4 className="node-section-title">Capture · decode a bus on this node</h4>
             <Toggle id="capture-enabled" checked={capture.enabled} onChange={(enabled) => setCapture({ enabled })} label="Enable capture on this node" />
             {capture.enabled ? (
@@ -269,7 +277,7 @@ export default function NodeConfigureDialog({ node, nodeCount, onSave, onSaveAll
             ) : (
               <div className="hint">Switch capture on to set the sampling, channel and protocol options.</div>
             )}
-          </div>
+          </fieldset>
         )}
 
         {tabId === 'actions' && (
@@ -279,18 +287,98 @@ export default function NodeConfigureDialog({ node, nodeCount, onSave, onSaveAll
             {action.enabled ? (
               <>
               <div className="field-row">
-                <SelectField id="act-action" label="Action" value={action.action} options={ACTION_OPTIONS.actions} onChange={(value) => setAction({ action: value })} />
+                <SelectField id="act-action" label="Action" value={action.action} options={ACTION_OPTIONS.actions} onChange={changeAction} />
                 <SelectField id="act-trigger" label="Trigger" value={action.trigger} options={ACTION_OPTIONS.triggers} onChange={(trigger) => setAction({ trigger })} />
               </div>
-              <div className="hint">Fires only when you press the node's Send button.</div>
-              <Segmented label="Payload" value={action.payloadMode} options={ACTION_OPTIONS.payloadModes} onChange={(payloadMode) => setAction({ payloadMode })} />
-              <div className="field">
-                <input type="text" aria-label="Payload" value={action.payload} placeholder={'hex, e.g. 3E 01 00 A5  ·  or ASCII in quotes'}
-                  onChange={(event) => setAction({ payload: event.target.value })} />
-              </div>
+              {TRIGGER_HINTS[action.trigger] && <div className="hint">{TRIGGER_HINTS[action.trigger]}</div>}
+              {ACTION_HINTS[action.action] && <div className="hint">{ACTION_HINTS[action.action]}</div>}
+
+              {action.trigger === TRIGGERS.PACKET_MATCH && (
+                <TextField id="act-match" label="Match pattern (hex / field)" value={action.matchPattern} placeholder="e.g. AA 55 ?? 01  or  addr==0x50"
+                  error={errors['action.matchPattern']} onChange={(matchPattern) => setAction({ matchPattern })} />
+              )}
+              {action.trigger === TRIGGERS.SCHEDULED && (
+                <NumberField id="act-interval" label="Send every" unit="ms" value={action.intervalMs ?? NaN} error={errors['action.intervalMs']}
+                  onChange={(intervalMs) => setAction({ intervalMs: Number.isNaN(intervalMs) ? null : intervalMs })} />
+              )}
+              {action.trigger === TRIGGERS.PEER && (
+                <TextField id="act-peer" label="Listen for notification ID" value={action.peerNotificationId} placeholder="e.g. WSN-77C2.armed"
+                  error={errors['action.peerNotificationId']} onChange={(peerNotificationId) => setAction({ peerNotificationId })} />
+              )}
+
+              {action.action === ACTIONS.INJECT && (
+                <>
+                <Segmented label="Payload" value={action.payloadMode} options={ACTION_OPTIONS.payloadModes} onChange={(payloadMode) => setAction({ payloadMode })} />
+                {action.payloadMode === 'Fixed' ? (
+                  <div className="field">
+                    <input type="text" aria-label="Payload" value={action.payload} placeholder={'hex, e.g. 3E 01 00 A5  ·  or ASCII in quotes'}
+                      onChange={(event) => setAction({ payload: event.target.value })} />
+                  </div>
+                ) : (
+                  <>
+                  <div className="field">
+                    <textarea aria-label="Payload list" rows={4} value={action.payloadList} placeholder={'one payload per line, e.g.\n3E 01 00 A5\n3E 02 00 5A'}
+                      onChange={(event) => setAction({ payloadList: event.target.value })} />
+                  </div>
+                  <div className="field-row">
+                    <SelectField id="act-on-trigger" label="On trigger" value={action.onTrigger} options={ACTION_OPTIONS.listModes} onChange={(onTrigger) => setAction({ onTrigger })} />
+                    <div className="field list-count">{parsePayloadList(action.payloadList).length} payloads in list</div>
+                  </div>
+                  </>
+                )}
+                </>
+              )}
+
+              {action.action === ACTIONS.SCRIPT && (
+                <div className="field">
+                  <label htmlFor="act-script">Script (runs on the node when the action fires)</label>
+                  <textarea id="act-script" rows={6} spellCheck={false} value={action.script} aria-invalid={Boolean(errors['action.script'])}
+                    onChange={(event) => setAction({ script: event.target.value })} />
+                  {errors['action.script'] && <div className="field-error">{errors['action.script']}</div>}
+                </div>
+              )}
+
+              {NOTIFY_ACTIONS.includes(action.action) && (
+                <>
+                {action.action === ACTIONS.NOTIFY_ONE && (
+                  <div className="field-row">
+                    <div className="field">
+                      <label htmlFor="act-target">Target node</label>
+                      <select id="act-target" value={action.targetNodeId} aria-invalid={Boolean(errors['action.targetNodeId'])}
+                        onChange={(event) => setAction({ targetNodeId: event.target.value })}>
+                        <option value="">Choose a node</option>
+                        {peers.map((peer) => <option key={peer.id} value={peer.id}>{peer.config.name} · {peer.id}</option>)}
+                      </select>
+                      {errors['action.targetNodeId'] && <div className="field-error">{errors['action.targetNodeId']}</div>}
+                    </div>
+                    <TextField id="act-notify-id" label="Notification ID" value={action.notificationId} placeholder={`e.g. ${node.id}.armed`}
+                      error={errors['action.notificationId']} onChange={(notificationId) => setAction({ notificationId })} />
+                  </div>
+                )}
+                {action.action !== ACTIONS.NOTIFY_ONE && (
+                  <div className="field-row">
+                    <TextField id="act-notify-id" label="Notification ID" value={action.notificationId} placeholder={`e.g. ${node.id}.armed`}
+                      error={errors['action.notificationId']} onChange={(notificationId) => setAction({ notificationId })} />
+                    <TextField id="act-notify-title" label="Title" value={action.notificationTitle} placeholder="e.g. Capture armed"
+                      onChange={(notificationTitle) => setAction({ notificationTitle })} />
+                  </div>
+                )}
+                {action.action === ACTIONS.NOTIFY_ONE ? (
+                  <div className="field-row">
+                    <TextField id="act-notify-title" label="Title" value={action.notificationTitle} placeholder="e.g. Capture armed"
+                      onChange={(notificationTitle) => setAction({ notificationTitle })} />
+                    <TextField id="act-notify-body" label="Body" value={action.notificationBody} placeholder="short description of the notification"
+                      onChange={(notificationBody) => setAction({ notificationBody })} />
+                  </div>
+                ) : (
+                  <TextField id="act-notify-body" label="Body" value={action.notificationBody} placeholder="short description of the notification"
+                    onChange={(notificationBody) => setAction({ notificationBody })} />
+                )}
+                </>
+              )}
               </>
             ) : (
-              <div className="hint">Switch the action on to choose what it does, its trigger and the payload.</div>
+              <div className="hint">Switch the action on to choose what it does and when it fires.</div>
             )}
           </div>
         )}

@@ -10,7 +10,7 @@ import NodeList from './NodeList.jsx'
 import NodeSettingsDialog from './NodeSettingsDialog.jsx'
 import NodeConfigureDialog from './NodeConfigureDialog.jsx'
 import { useNodes } from '../hooks/useNodes.js'
-import { NODE_STATUS } from '../lib/nodeConfig.js'
+import { useAppContext } from '../../../app/AppContext.jsx'
 import { useResizable } from '../../../shared/hooks/useResizable.js'
 import '../nodes.css'
 
@@ -30,7 +30,8 @@ function readHidden() {
 }
 
 export default function NodesSidebar() {
-  const { nodes, isScanning, rescan, applyRoles, saveNodeConfig, applyConfigToAll } = useNodes()
+  const { nodes, isScanning, rescan, applyRoles, saveNodeConfig } = useNodes()
+  const { capture } = useAppContext()
   const [isHidden, setIsHidden] = useState(readHidden)
   const [selectedId, setSelectedId] = useState(null)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
@@ -84,7 +85,7 @@ export default function NodesSidebar() {
         <NodeSettingsDialog nodes={nodes} isScanning={isScanning} onRescan={rescan} onApply={applyRoles} onClose={() => setIsSettingsOpen(false)} />
       )}
       {nodeToConfigure && (
-        <NodeConfigureDialog key={nodeToConfigure.id} node={nodeToConfigure} nodeCount={nodes.filter((node) => node.id === configureId || node.status !== NODE_STATUS.RUNNING).length} onSave={saveNodeConfig} onSaveAll={applyConfigToAll} onClose={() => setConfigureId(null)} />
+        <NodeConfigureDialog key={nodeToConfigure.id} node={nodeToConfigure} peers={nodes.filter((node) => node.id !== configureId)} isLocked={capture.isCapturing} onSave={saveNodeConfig} onClose={() => setConfigureId(null)} />
       )}
     </>
   )

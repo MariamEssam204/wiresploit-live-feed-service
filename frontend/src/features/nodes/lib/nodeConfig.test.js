@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applySharedSettings, createDefaultConfig, extractSharedSettings, getDmaPeriodKb, getProtocolDefaults, summarizeConfig, validateConfig } from './nodeConfig.js'
+import { createDefaultConfig, getDmaPeriodKb, ACTIONS, TRIGGERS, getProtocolDefaults, parsePayloadList, summarizeConfig, validateConfig } from './nodeConfig.js'
 
 const node = { id: 'WSN-3A1F', color: '#c4a1ff' }
 const valid = () => createDefaultConfig(node)
@@ -32,26 +32,6 @@ test('capture and action options start switched off', () => {
   assert.equal(config.action.enabled, false)
 })
 
-test('shared settings copy everything except name, description and colour', () => {
-  const source = { ...valid(), name: 'Tap A', description: 'a', color: '#111111', maxCaptureMb: 64 }
-  source.capture.enabled = true
-  source.capture.baudRate = 115200
-  const target = { ...createDefaultConfig({ id: 'WSN-77C2', color: '#fbbf24' }), name: 'Tap B', description: 'b' }
-  const merged = applySharedSettings(target, extractSharedSettings(source))
-  assert.equal(merged.maxCaptureMb, 64)
-  assert.equal(merged.capture.baudRate, 115200)
-  assert.equal(merged.name, 'Tap B')
-  assert.equal(merged.description, 'b')
-  assert.equal(merged.color, '#fbbf24')
-})
-
-test('shared settings are copies, not shared references', () => {
-  const source = valid()
-  const shared = extractSharedSettings(source)
-  shared.capture.baudRate = 1200
-  assert.equal(source.capture.baudRate, 9600)
-})
-
 test('the summary shows the bus and size, and only what is switched on', () => {
   assert.equal(summarizeConfig(valid()), '256 MB')
   const config = valid()
@@ -81,3 +61,33 @@ test('changing the protocol gives that protocol its own type and clock', () => {
   assert.deepEqual(getProtocolDefaults('SPI'), { protocolType: 'Standard', clockHz: 1000000 })
   assert.deepEqual(getProtocolDefaults('I2C'), { protocolType: 'Standard', clockHz: 100000 })
 })
+
+test('a payload list counts only its non-empty lines', () => {
+  assert.deepEqual(parsePayloadList('3E 01 00 A5\n\n  3E 02 00 5A  \n'), ['3E 01 00 A5', '3E 02 00 5A'])
+  assert.deepEqual(parsePayloadList(''), [])
+})
+
+test('each trigger and action asks only for the fields it uses', () => {
+  const config = valid()
+  config.action.enabled = true
+  assert.deepEqual(validateConfig(config), {})
+
+  config.action.trigger = TRIGGERS.PACKET_MATCH
+  assert.ok(validateConfig(config)['action.matchPattern'])
+  config.action.matchPattern = 'AA 55 ?? 01'
+  config.action.trigger = TRIGGERS.SCHEDULED
+  assert.ok(validateConfig(config)['action.intervalMs'])
+  config.action.intervalMs = 500
+  config.action.trigger = TRIGGERS.PEER
+  assert.ok(validateConfig(config)['action.peerNotificationId'])
+  config.action.peerNotificationId = 'WSN-77C2.armed'
+  assert.deepEqual(validateConfig(config), {})
+
+  config.action.action = ACTIONS.NOTIFY_ONE
+  const errors = validateConfig(config)
+  assert.ok(errors['action.notificationId'] && errors['action.targetNodeId'])
+  config.action.action = ACTIONS.SCRIPT
+  config.action.script = ' '
+  assert.ok(validateConfig(config)['action.script'])
+})
+

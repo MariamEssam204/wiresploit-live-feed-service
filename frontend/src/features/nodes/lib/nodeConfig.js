@@ -14,9 +14,6 @@ export const NODE_COLORS = ['#c4a1ff', '#fbbf24', '#f472b6', '#22d3ee', '#4ade80
 
 export const DESCRIPTION_MAX_CHARS = 80
 
-/** Settings "apply to all nodes" copies. Name, description and colour stay per node. */
-const SHARED_KEYS = ['enabled', 'keepAliveS', 'maxCaptureMb', 'dmaBufferKb', 'dmaPeriods', 'capture', 'action']
-
 /**
  * Allowed ranges for the numeric settings. These are working defaults for the
  * form; replace them with the real limits of the node firmware.
@@ -31,6 +28,7 @@ export const LIMITS = {
   postTimeMs: { min: 0, max: 60000, unit: 'ms' },
   maxDurationS: { min: 1, max: 86400, unit: 's' },
   silenceTimeoutS: { min: 1, max: 3600, unit: 's' },
+  intervalMs: { min: 10, max: 3600000, unit: 'ms' },
 }
 
 export const CAPTURE_OPTIONS = {
@@ -70,9 +68,48 @@ export function getProtocolDefaults(protocol) {
 }
 
 export const ACTION_OPTIONS = {
-  actions: ['Inject DUT payload'],
-  triggers: ['Manual - fire button'],
+  actions: ['Inject DUT payload', 'Run node script', 'Notify core only', 'Notify all nodes', 'Notify single node'],
+  triggers: ['Manual - fire button', 'On packet match', 'Scheduled - fixed interval', 'On peer notification'],
   payloadModes: ['Fixed', 'From list'],
+  listModes: ['Send next in list', 'Send all in list'],
+}
+
+/** One line under the Trigger field; triggers with their own fields need none. */
+export const TRIGGER_HINTS = {
+  'Manual - fire button': "Fires only when you press the node's Send button.",
+}
+
+/** One line under the Action and Trigger fields for the notify actions. */
+export const ACTION_HINTS = {
+  'Notify core only': 'Notification delivered to the core only',
+  'Notify all nodes': 'Notification delivered to every node and the core',
+}
+
+export const TRIGGERS = {
+  MANUAL: 'Manual - fire button',
+  PACKET_MATCH: 'On packet match',
+  SCHEDULED: 'Scheduled - fixed interval',
+  PEER: 'On peer notification',
+}
+
+export const ACTIONS = {
+  INJECT: 'Inject DUT payload',
+  SCRIPT: 'Run node script',
+  NOTIFY_CORE: 'Notify core only',
+  NOTIFY_ALL: 'Notify all nodes',
+  NOTIFY_ONE: 'Notify single node',
+}
+
+export const NOTIFY_ACTIONS = [ACTIONS.NOTIFY_CORE, ACTIONS.NOTIFY_ALL, ACTIONS.NOTIFY_ONE]
+
+export const DEFAULT_SCRIPT = '// runs on the capture node when the action fires\nsend(payload);'
+
+/** The action that sends a payload; the payload settings show only for it. */
+export const PAYLOAD_ACTION = 'Inject DUT payload'
+
+/** @returns {string[]} The non-empty lines of a payload list. */
+export function parsePayloadList(text) {
+  return text.split('\n').map((line) => line.trim()).filter(Boolean)
 }
 
 /** @returns {object} The configuration a node starts with. */
@@ -95,7 +132,12 @@ export function createDefaultConfig(node) {
       dataBits: 8, parity: 'None', stopBits: 1, flowControl: 'None', bitOrder: 'LSB first',
       spiMode: 0, chipSelect: 'Active low', addressBits: 7,
     },
-    action: { enabled: false, action: 'Inject DUT payload', trigger: 'Manual - fire button', payloadMode: 'Fixed', payload: '' },
+    action: {
+      enabled: false, action: 'Inject DUT payload', trigger: 'Manual - fire button',
+      matchPattern: '', intervalMs: null, peerNotificationId: '',
+      payloadMode: 'Fixed', payload: '', payloadList: '', onTrigger: 'Send next in list',
+      script: DEFAULT_SCRIPT, targetNodeId: '', notificationId: '', notificationTitle: '', notificationBody: '',
+    },
   }
 }
 
@@ -120,7 +162,24 @@ export function validateConfig(config) {
     errors.dmaPeriods = 'DMA buffer size must divide evenly by the number of periods.'
   }
   if (config.capture.enabled && config.capture.source === 'Onboard') checkOnboardCapture(config.capture, errors)
+  if (config.action.enabled) checkAction(config.action, errors)
   return errors
+}
+
+/** The fields each trigger and each action needs; error keys start with "action.". */
+function checkAction(action, errors) {
+  const required = (key, label) => {
+    if (!String(action[key] ?? '').trim()) errors[`action.${key}`] = `${label} is required.`
+  }
+  if (action.trigger === TRIGGERS.PACKET_MATCH) required('matchPattern', 'Match pattern')
+  if (action.trigger === TRIGGERS.PEER) required('peerNotificationId', 'Notification ID')
+  if (action.trigger === TRIGGERS.SCHEDULED) {
+    if (action.intervalMs === null || Number.isNaN(action.intervalMs)) errors['action.intervalMs'] = 'Interval is required.'
+    else checkRange(action.intervalMs, LIMITS.intervalMs, 'Interval', errors, 'action.intervalMs')
+  }
+  if (action.action === ACTIONS.SCRIPT) required('script', 'Script')
+  if (NOTIFY_ACTIONS.includes(action.action)) required('notificationId', 'Notification ID')
+  if (action.action === ACTIONS.NOTIFY_ONE) required('targetNodeId', 'Target node')
 }
 
 /** Onboard capture timing. Optional values are null (maximum duration: until stop; silence timeout: off). */
@@ -140,23 +199,6 @@ export function getDmaPeriodKb(config) {
   const { dmaBufferKb, dmaPeriods } = config
   if (!Number.isInteger(dmaBufferKb) || !Number.isInteger(dmaPeriods) || dmaPeriods < 1) return null
   return dmaBufferKb / dmaPeriods
-}
-
-/**
- * @param {object} config Node configuration.
- * @returns {object} A copy of the settings that can be shared between nodes.
- */
-export function extractSharedSettings(config) {
-  return structuredClone(Object.fromEntries(SHARED_KEYS.map((key) => [key, config[key]])))
-}
-
-/**
- * @param {object} config The node's current configuration.
- * @param {object} shared Settings from extractSharedSettings (another node's).
- * @returns {object} The configuration with the shared settings applied; name, description and colour are kept.
- */
-export function applySharedSettings(config, shared) {
-  return { ...config, ...structuredClone(shared) }
 }
 
 /**
