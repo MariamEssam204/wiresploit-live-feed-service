@@ -51,6 +51,53 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --env-file .env --timeout-gracef
 **Ordering ("show now, fix later"):** packets are streamed as soon as they arrive (`REORDER_DELAY_MS`, default 0). The frontend inserts any packet that belongs before ones already shown at its timestamp, so the live view is always sorted by `(timestamp, node_id)`. Optional: `REORDER_DELAY_MS=150 uvicorn app.main:app --port 8000` holds packets 150 ms so fewer rows move, at the cost of 150 ms extra delay. <br>
 Frontend ordering tests: `cd frontend && npm test` <br>
 
+## Per-node setup and Capture configuration
+
+The Nodes panel sends changes to `PUT /nodes/{node_id}/config`. The Core
+validates the body, keeps the current node configuration in memory only, and
+sends just the `setup` and `capture` objects to the configured Node Agent as
+`PUT /config`. Elasticsearch does not receive the node configuration. Node
+identity and role metadata are separate from the configuration payload.
+
+The hardware configuration has this shape (time values are milliseconds and
+size/rate values use bytes and hertz):
+
+```json
+{
+  "setup": {
+    "node_name": "pi-a",
+    "max_capture_size_bytes": 1073741824,
+    "dma_buffer_size_bytes": 1048576,
+    "dma_periods": 4
+  },
+  "capture": {
+    "sampling_rate_hz": 2000000,
+    "gap_time_ms": 100,
+    "pre_time_ms": 10,
+    "post_time_ms": 50,
+    "max_duration_ms": null,
+    "silence_timeout_ms": null,
+    "channels": [{
+      "channel": 0,
+      "trigger": { "type": "rising" },
+      "protocol": "uart",
+      "type": "data",
+      "baud": 115200,
+      "clock_hz": null,
+      "protocol_type": "8N1",
+      "protocol_config": { "format": "8N1" }
+    }]
+  }
+}
+```
+
+The UI lets you add and configure channel entries. The fake Node Agent checks
+that both objects and all agreed fields are present, then exposes the accepted
+JSON in `GET /status`. It does not configure real capture hardware. This
+bridge still uses the prototype Node Agent routes (`/node`, `/config`,
+`/session`, `/start`, `/stop`); the `/api/v1` session, Capture-start and status
+routes from the Node Agent proposal still need a separate integration change.
+
 ## Sessions and DUTs
 Before capture starts, the analyst sets up a session: a saved or new **DUT** (device under test: name, model, voltage, notes) and a session name. The Core generates the `session_id` and `dut_id`. On **Confirm**, the Core **saves** the session and sends the session + DUT info to every configured node that answers, over plain HTTP (not through Fluent Bit); each node goes **online → ready** (or **error**, with the node's reason).
 

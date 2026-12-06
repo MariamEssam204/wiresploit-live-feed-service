@@ -1,0 +1,4 @@
+{
+    "cmake.sourceDirectory": "C:/fb-test/wiresploit-live-feed-service/wiresploit/node/capture",
+    "python-envs.defaultEnvManager": "ms-python.python:system"
+}

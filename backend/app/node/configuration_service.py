@@ -7,7 +7,7 @@ from typing import Any
 from app.errors import Conflict, NodeCommandFailed, NotFound
 from app.models.node import NodeResult, NodeState, NodeStatus, NodeTarget
 from app.models.node_configuration import (
-    ApplyAllResult, NodeConfig, NodeConfigurationRecord, NodeConfigurationResponse,
+    ApplyAllResult, NodeConfig, NodeConfigurationRecord, NodeConfigurationResponse, NodeSetup,
     NodeDelivery, NodeRole, NodeRoleUpdate, NodeSettings, SaveNodeConfigurationResponse,
 )
 from app.node.client import NodeClient, NodeCommandError, NodeCommandRefused
@@ -41,10 +41,7 @@ class NodeConfigurationService:
 
     async def save_config(self, node_id: str, config: NodeConfig) -> SaveNodeConfigurationResponse:
         target = await self._target(node_id)
-        record = await self._record(target)
-        old_config = self._config_for(record)
-        state = (await self._state_map()).get(node_id, NodeState.ONLINE)
-        _assert_config_editable(old_config, config, state)
+        await self._assert_session_stopped()
         delivery = await self._deliver(target, config)
         if delivery.ok:
             self._configs[node_id] = config
@@ -58,13 +55,17 @@ class NodeConfigurationService:
         targets = await self._targets()
         statuses = await self._state_map()
         locked = [t for t in targets if statuses.get(t.node_id) is NodeState.RECORDING]
-        eligible = [t for t in targets if statuses.get(t.node_id) is not NodeState.RECORDING]
+        if locked:
+            raise Conflict("Stop the running session before changing node configurations")
+        eligible = targets
 
         async def apply(target: NodeTarget) -> ApplyAllResult:
             record = await self._record(target)
             current = self._config_for(record)
             new_config = NodeConfig.model_validate({
-                **current.model_dump(), **settings.model_dump()
+                **current.model_dump(),
+                "setup": settings.setup.model_copy(update={"node_name": current.name}).model_dump(),
+                "capture": settings.capture.model_dump(),
             })
             try:
                 delivery = await self._deliver(target, new_config)
@@ -91,6 +92,7 @@ class NodeConfigurationService:
         return results
 
     async def update_roles(self, updates: list[NodeRoleUpdate]) -> list[NodeConfigurationResponse]:
+        await self._assert_session_stopped()
         if len({item.node_id for item in updates}) != len(updates):
             raise Conflict("A node may appear only once in the roles request")
         targets = {target.node_id: target for target in await self._targets()}
@@ -140,7 +142,15 @@ class NodeConfigurationService:
         )
 
     def _config_for(self, record: NodeConfigurationRecord) -> NodeConfig:
-        return self._configs.get(record.node_id) or NodeConfig(name=record.node_id)
+        return self._configs.get(record.node_id) or NodeConfig(
+            name=record.node_id,
+            setup=NodeSetup(
+                node_name=record.node_id,
+                max_capture_size_bytes=268_435_456,
+                dma_buffer_size_bytes=524_288,
+                dma_periods=4,
+            ),
+        )
 
     async def _save(self, record: NodeConfigurationRecord) -> None:
         if await self._repository.get(record.node_id):
@@ -150,7 +160,7 @@ class NodeConfigurationService:
 
     async def _deliver(self, target: NodeTarget, config: NodeConfig) -> NodeDelivery:
         try:
-            await self._client.put_config(target, config.model_dump(mode="json"))
+            await self._client.put_config(target, config.node_agent_payload())
         except NodeCommandRefused as exc:
             raise NodeCommandFailed(
                 f"Node {target.node_id} refused its configuration.", "config",
@@ -162,6 +172,10 @@ class NodeConfigurationService:
 
     async def _state_map(self) -> dict[str, NodeState]:
         return {status.node_id: status.state for status in await self._sessions.statuses()}
+
+    async def _assert_session_stopped(self) -> None:
+        if any(state is NodeState.RECORDING for state in (await self._state_map()).values()):
+            raise Conflict("Stop the running session before changing node settings or configuration")
 
     async def _views(
         self, targets: list[NodeTarget], probe: bool
@@ -188,13 +202,3 @@ class NodeConfigurationService:
             )
 
         return list(await asyncio.gather(*(one(target) for target in targets)))
-
-
-def _assert_config_editable(old: NodeConfig, new: NodeConfig, state: NodeState) -> None:
-    if state is not NodeState.RECORDING:
-        return
-    mutable = {"name", "description", "color"}
-    old_data, new_data = old.model_dump(), new.model_dump()
-    changed_locked = [key for key in old_data if key not in mutable and old_data[key] != new_data[key]]
-    if changed_locked:
-        raise Conflict("Node is recording; stop the session before changing capture or device settings")

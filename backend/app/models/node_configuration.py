@@ -25,60 +25,69 @@ class NodeRole(str, Enum):
     SNAPSHOT = "snapshot"
 
 
-class CaptureConfiguration(BaseModel):
+class NodeSetup(BaseModel):
+    """Per-node setup values. Sizes are bytes on the Core/agent JSON wire."""
+
     model_config = ConfigDict(extra="forbid")
-    enabled: bool = False
-    source: Literal["onboard", "network"] = "onboard"
-    protocol: Literal["uart", "spi", "i2c"] = "uart"
-    sampling_rate_mhz: Literal[1, 2, 3, 4, 5, 6, 8, 10] = 1
-    gap_time_ms: int = Field(default=10, ge=0, le=60_000)
-    pre_time_ms: int = Field(default=100, ge=0, le=60_000)
-    post_time_ms: int = Field(default=100, ge=0, le=60_000)
-    max_duration_s: int | None = Field(default=None, ge=1, le=86_400)
-    silence_timeout_s: int | None = Field(default=None, ge=1, le=3_600)
-    trigger: Literal["immediate", "rising_edge", "falling_edge", "any_edge"] = "immediate"
-    channel_type: Literal["digital", "analog"] = "digital"
-    protocol_type: str = "ttl"
-    baud_rate: Literal[1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600] = 9600
-    clock_hz: Literal[100000, 400000, 1000000, 2000000, 5000000, 10000000, 20000000] = 1000000
-    data_bits: Literal[5, 6, 7, 8] = 8
-    parity: Literal["none", "even", "odd"] = "none"
-    stop_bits: Literal[1, 2] = 1
-    flow_control: Literal["none", "rts_cts", "xon_xoff"] = "none"
-    bit_order: Literal["lsb_first", "msb_first"] = "lsb_first"
-    spi_mode: Literal[0, 1, 2, 3] = 0
-    chip_select: Literal["active_low", "active_high"] = "active_low"
-    address_bits: Literal[7, 10] = 7
+    node_name: str = Field(min_length=1, max_length=64)
+    max_capture_size_bytes: int = Field(ge=1_048_576, le=4_294_967_296)
+    dma_buffer_size_bytes: int = Field(ge=4096, le=8_388_608)
+    dma_periods: int = Field(ge=2, le=64)
+
+    @field_validator("node_name")
+    @classmethod
+    def nonblank_node_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("node_name must not be blank")
+        return value
 
     @model_validator(mode="after")
-    def protocol_fields_match(self) -> "CaptureConfiguration":
-        allowed_types = {
-            "uart": {"ttl", "rs232", "rs485"},
-            "spi": {"standard", "dual", "quad"},
-            "i2c": {"standard", "smbus"},
-        }
-        if self.protocol_type not in allowed_types[self.protocol]:
-            raise ValueError(f"protocol_type is not valid for {self.protocol}")
-        if self.protocol == "spi" and self.clock_hz not in {
-            1_000_000, 2_000_000, 5_000_000, 10_000_000, 20_000_000
-        }:
-            raise ValueError("clock_hz is not supported for SPI")
-        if self.protocol == "i2c" and self.clock_hz not in {100_000, 400_000, 1_000_000}:
-            raise ValueError("clock_hz is not supported for I2C")
+    def buffer_divisible_by_periods(self) -> "NodeSetup":
+        if self.dma_buffer_size_bytes % self.dma_periods:
+            raise ValueError("dma_buffer_size_bytes must divide evenly by dma_periods")
+        return self
+
+
+class ChannelTrigger(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["immediate", "rising", "falling", "any_edge"] = "immediate"
+
+
+class ChannelConfiguration(BaseModel):
+    """One decoded channel; protocol_config carries protocol-specific options."""
+
+    model_config = ConfigDict(extra="forbid")
+    channel: int = Field(ge=0, le=7)
+    trigger: ChannelTrigger = Field(default_factory=ChannelTrigger)
+    protocol: Literal["uart", "spi", "i2c"] = "uart"
+    type: str = Field(default="data", min_length=1, max_length=32)
+    baud: int | None = Field(default=9600, ge=1, le=10_000_000)
+    clock_hz: int | None = Field(default=None, ge=1, le=100_000_000)
+    protocol_type: str = Field(default="8N1", min_length=1, max_length=32)
+    protocol_config: dict = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def protocol_timing_is_present(self) -> "ChannelConfiguration":
+        if self.protocol == "uart" and self.baud is None:
+            raise ValueError("UART channel requires baud")
+        if self.protocol in {"spi", "i2c"} and self.clock_hz is None:
+            raise ValueError(f"{self.protocol.upper()} channel requires clock_hz")
         return self
 
 
 class NodeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    enabled: bool = True
     name: str = Field(default="Node", min_length=1, max_length=64)
     description: str = Field(default="", max_length=80)
     color: str = "#c4a1ff"
-    keepalive_s: int = Field(default=5, ge=1, le=60)
-    max_capture_mb: int = Field(default=256, ge=1, le=4096)
-    dma_buffer_kb: int = Field(default=512, ge=4, le=8192)
-    dma_periods: int = Field(default=4, ge=2, le=64)
-    capture: CaptureConfiguration = Field(default_factory=CaptureConfiguration)
+    setup: NodeSetup = Field(default_factory=lambda: NodeSetup(
+        node_name="Node", max_capture_size_bytes=268_435_456,
+        dma_buffer_size_bytes=524_288, dma_periods=4,
+    ))
+    capture: "CaptureConfiguration" = Field(default_factory=lambda: CaptureConfiguration(
+        channels=[ChannelConfiguration(channel=0)],
+    ))
 
     @field_validator("name")
     @classmethod
@@ -96,10 +105,33 @@ class NodeConfig(BaseModel):
         return value.lower()
 
     @model_validator(mode="after")
-    def buffer_divisible_by_periods(self) -> "NodeConfig":
-        if self.dma_buffer_kb % self.dma_periods:
-            raise ValueError("dma_buffer_kb must divide evenly by dma_periods")
+    def setup_name_matches_node_name(self) -> "NodeConfig":
+        if self.setup.node_name != self.name:
+            raise ValueError("setup.node_name must match name")
+        channel_ids = [channel.channel for channel in self.capture.channels]
+        if len(channel_ids) != len(set(channel_ids)):
+            raise ValueError("capture.channels must not contain duplicate channel numbers")
         return self
+
+    def node_agent_payload(self) -> dict:
+        """Only the agreed hardware configuration is sent to the Node Agent."""
+        return {"setup": self.setup.model_dump(mode="json"),
+                "capture": self.capture.model_dump(mode="json")}
+
+
+class CaptureConfiguration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sampling_rate_hz: Literal[1_000_000, 2_000_000, 3_000_000, 4_000_000,
+                              5_000_000, 6_000_000, 8_000_000, 10_000_000] = 1_000_000
+    gap_time_ms: int = Field(default=10, ge=0, le=60_000)
+    pre_time_ms: int = Field(default=100, ge=0, le=60_000)
+    post_time_ms: int = Field(default=100, ge=0, le=60_000)
+    max_duration_ms: int | None = Field(default=None, ge=1, le=86_400_000)
+    silence_timeout_ms: int | None = Field(default=None, ge=1, le=3_600_000)
+    channels: list[ChannelConfiguration] = Field(min_length=1, max_length=8)
+
+
+NodeConfig.model_rebuild()
 
 
 class NodeConfigurationRecord(BaseModel):
@@ -159,18 +191,8 @@ class SaveNodeConfigurationResponse(BaseModel):
 
 class NodeSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    enabled: bool
-    keepalive_s: int = Field(ge=1, le=60)
-    max_capture_mb: int = Field(ge=1, le=4096)
-    dma_buffer_kb: int = Field(ge=4, le=8192)
-    dma_periods: int = Field(ge=2, le=64)
+    setup: NodeSetup
     capture: CaptureConfiguration
-
-    @model_validator(mode="after")
-    def buffer_divisible_by_periods(self) -> "NodeSettings":
-        if self.dma_buffer_kb % self.dma_periods:
-            raise ValueError("dma_buffer_kb must divide evenly by dma_periods")
-        return self
 
 
 class ApplyAllInput(BaseModel):

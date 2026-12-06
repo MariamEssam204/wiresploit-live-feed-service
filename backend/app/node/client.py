@@ -44,8 +44,16 @@ class NodeClient:
         await self._send(node, "PUT", "/config", body)
 
     async def describe(self, node: NodeTarget) -> dict[str, Any]:
-        """Read public Node Agent identity/connection details from GET /node."""
-        response = await self._send(node, "GET", "/node", None)
+        """Read Node identity, preferring the real agent's v2 API.
+
+        `/node` remains as a fallback for the local fake and older agents.
+        """
+        try:
+            response = await self._send(node, "GET", "/api/v1/node", None)
+        except NodeCommandRefused as exc:
+            if "HTTP 404" not in str(exc):
+                raise
+            response = await self._send(node, "GET", "/node", None)
         try:
             data = response.json()
         except ValueError:

@@ -23,11 +23,12 @@ test('numbers outside the limits or not whole are rejected', () => {
   assert.ok(validateConfig({ ...valid(), maxCaptureMb: 0 }).maxCaptureMb)
   assert.ok(validateConfig({ ...valid(), dmaPeriods: 1 }).dmaPeriods)
   assert.ok(validateConfig({ ...valid(), dmaBufferKb: 10.5 }).dmaBufferKb)
-  assert.ok(validateConfig({ ...valid(), keepAliveS: NaN }).keepAliveS)
 })
 
-test('capture and action options start switched off', () => {
+test('capture starts with one channel and no action settings', () => {
   const config = valid()
-  assert.equal(config.capture.enabled, false)
-  assert.equal(config.action.enabled, false)
+  assert.equal(config.capture.channels.length, 1)
+  assert.equal(config.capture.channels[0].channel, 0)
+  assert.equal(config.capture.channels[0].channelType, 'data')
+  assert.equal('action' in config, false)
 })

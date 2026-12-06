@@ -11,6 +11,7 @@ import NodeSettingsDialog from './NodeSettingsDialog.jsx'
 import NodeConfigureDialog from './NodeConfigureDialog.jsx'
 import { useNodes } from '../hooks/useNodes.js'
 import { useResizable } from '../../../shared/hooks/useResizable.js'
+import { NODE_STATUS } from '../lib/nodeConfig.js'
 import '../nodes.css'
 
 const HIDDEN_KEY = 'wiresploit.nodes.hidden'
@@ -29,7 +30,7 @@ function readHidden() {
 }
 
 export default function NodesSidebar() {
-  const { nodes, isScanning, rescan, applyRoles, saveNodeConfig } = useNodes()
+  const { nodes, isScanning, error, rescan, applyRoles, saveNodeConfig } = useNodes()
   const [isHidden, setIsHidden] = useState(readHidden)
   const [selectedId, setSelectedId] = useState(null)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
@@ -50,6 +51,7 @@ export default function NodesSidebar() {
     setConfigureId(nodeId)
   }
   const nodeToConfigure = nodes.find((node) => node.id === configureId)
+  const isSessionRunning = nodes.some((node) => node.status === NODE_STATUS.RUNNING)
 
   return (
     <>
@@ -72,6 +74,8 @@ export default function NodesSidebar() {
               <button className="btn btn-icon" aria-label="Hide nodes panel" title="Hide nodes panel" onClick={() => setHidden(true)}>«</button>
             </div>
             <div className="nodes-sidebar-body">
+              {error && <p className="hint" role="alert">Could not load nodes: {error}</p>}
+              {!error && isScanning && nodes.length === 0 && <p className="hint">Loading nodes from Core…</p>}
               <NodeList nodes={nodes} selectedId={selectedId} onSelect={selectNode} />
             </div>
           </aside>
@@ -80,10 +84,10 @@ export default function NodesSidebar() {
       )}
 
       {isSettingsOpen && (
-        <NodeSettingsDialog nodes={nodes} isScanning={isScanning} onRescan={rescan} onApply={applyRoles} onClose={() => setIsSettingsOpen(false)} />
+        <NodeSettingsDialog nodes={nodes} isScanning={isScanning} isSessionRunning={isSessionRunning} onRescan={rescan} onApply={applyRoles} onClose={() => setIsSettingsOpen(false)} />
       )}
       {nodeToConfigure && (
-        <NodeConfigureDialog key={nodeToConfigure.id} node={nodeToConfigure} onSave={saveNodeConfig} onClose={() => setConfigureId(null)} />
+        <NodeConfigureDialog key={nodeToConfigure.id} node={nodeToConfigure} isSessionRunning={isSessionRunning} onSave={saveNodeConfig} onClose={() => setConfigureId(null)} />
       )}
     </>
   )

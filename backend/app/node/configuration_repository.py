@@ -1,4 +1,4 @@
-"""Elasticsearch persistence for node configuration, role and UI metadata."""
+"""Elasticsearch persistence for node identity, role and display metadata."""
 from __future__ import annotations
 
 from typing import Protocol

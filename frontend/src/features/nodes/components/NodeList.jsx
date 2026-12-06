@@ -5,11 +5,13 @@
  */
 import { NODE_ROLES, NODE_STATUS } from '../lib/nodeConfig.js'
 
-const STATUS_LABEL = { online: 'Online', running: 'Running', unreachable: 'Unreachable' }
-const STATUS_BADGE = { online: 'is-ok', running: 'is-running', unreachable: 'is-err' }
+const STATUS_LABEL = { online: 'Online', ready: 'Ready', running: 'Running', unreachable: 'Unreachable' }
+const STATUS_BADGE = { online: 'is-ok', ready: 'is-ok', running: 'is-running', unreachable: 'is-err' }
 
 function describeNode(node) {
   if (node.status === NODE_STATUS.UNREACHABLE) return node.statusNote ?? 'Not reachable'
+  if (node.status === NODE_STATUS.READY) return 'Session open, ready to capture'
+  if (node.status === NODE_STATUS.RUNNING) return 'Capture running'
   if (node.role === NODE_ROLES.NONE) return 'Connected, no role yet'
   return node.config.description || (node.role === NODE_ROLES.CAPTURE ? 'Capture node' : 'Snapshot node')
 }
@@ -39,6 +41,7 @@ export default function NodeList({ nodes, selectedId, onSelect }) {
           <span className="node-line">{node.port} · fw {node.firmware}</span>
         </button>
       ))}
+      {nodes.length === 0 && <p className="hint">No configured nodes were returned by the Core.</p>}
       <p className="hint">Click a node to configure it or see its details.</p>
     </div>
   )
